@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
+<title>orch — 一个主控，一支 AI 小队</title>
+<style>
+  :root {
+    --bg: #0D0F14;
+    --bg-2: #151922;
+    --line: #262C38;
+    --text: #E8E6E1;
+    --muted: #8A90A0;
+    --claude: #E07A55;
+    --gemini: #6E9BFF;
+    --deepseek: #3FC8B4;
+    --ok: #7BD88F;
+
+    --font-sans: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  #stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  /* Static background: 1px dot grid at 32px spacing, --line @ 40% opacity */
+  .bg-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 1px);
+    background-size: 32px 32px;
+    opacity: 0.4;
+    pointer-events: none;
+  }
+
+  /* Static background: radial vignette centered slightly above middle */
+  .bg-vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse 72% 72% at 50% 42%,
+      rgba(13, 15, 20, 0) 20%,
+      rgba(5, 6, 9, 0.78) 100%
+    );
+    pointer-events: none;
+  }
+
+  .scene {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  /* ================= SCENE 1: Terminal Prompt ================= */
+  #scene-1 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .s1-terminal {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 40px;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    padding: 28px 44px;
+    min-width: 760px;
+    background: rgba(21, 25, 34, 0.72);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+
+  .s1-prompt {
+    color: var(--claude);
+    margin-right: 22px;
+    font-weight: 700;
+    user-select: none;
+  }
+
+  .s1-cmd {
+    color: var(--text);
+    white-space: pre;
+  }
+
+  .s1-cursor {
+    display: inline-block;
+    width: 18px;
+    height: 44px;
+    background: var(--text);
+    margin-left: 6px;
+    vertical-align: middle;
+    border-radius: 2px;
+  }
+
+  /* ================= SCENE 2: Title Reveal ================= */
+  #scene-2 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .s2-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: -24px;
+  }
+
+  .s2-title {
+    font-family: var(--font-mono);
+    font-size: 160px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+    line-height: 1.05;
+  }
+
+  .tri-line {
+    display: flex;
+    width: 510px;
+    height: 5px;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-top: 28px;
+    margin-bottom: 44px;
+    transform-origin: center center;
+  }
+
+  .tri-line .seg-claude { flex: 1; background: var(--claude); }
+  .tri-line .seg-gemini { flex: 1; background: var(--gemini); }
+  .tri-line .seg-deepseek { flex: 1; background: var(--deepseek); }
+
+  .s2-subtitle {
+    font-family: var(--font-sans);
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  .s2-kaomoji {
+    position: absolute;
+    right: 92px;
+    bottom: 70px;
+    font-family: var(--font-mono);
+    font-size: 26px;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+
+  /* ================= SCENE 3: Three Agent Cards ================= */
+  #scene-3 .s3-svg {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    pointer-events: none;
+  }
+
+  .agent-card {
+    position: absolute;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    padding: 36px 40px 36px 46px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .agent-card .accent-bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+  }
+
+  .agent-card.claude {
+    left: 640px;
+    top: 148px;
+    width: 640px;
+    height: 224px;
+  }
+  .agent-card.claude .accent-bar { background: var(--claude); }
+
+  .agent-card.gemini {
+    left: 200px;
+    top: 636px;
+    width: 580px;
+    height: 224px;
+  }
+  .agent-card.gemini .accent-bar { background: var(--gemini); }
+
+  .agent-card.deepseek {
+    left: 1140px;
+    top: 636px;
+    width: 580px;
+    height: 224px;
+  }
+  .agent-card.deepseek .accent-bar { background: var(--deepseek); }
+
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    margin-bottom: 18px;
+  }
+
+  .card-name {
+    font-family: var(--font-mono);
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+  }
+
+  .agent-card.claude .card-name { color: var(--claude); }
+  .agent-card.gemini .card-name { color: var(--gemini); }
+  .agent-card.deepseek .card-name { color: var(--deepseek); }
+
+  .card-role-tag {
+    font-family: var(--font-sans);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--claude);
+    background: rgba(224, 122, 85, 0.12);
+    border: 1px solid rgba(224, 122, 85, 0.35);
+    border-radius: 999px;
+    padding: 4px 16px;
+  }
+
+  .card-line-primary {
+    font-family: var(--font-sans);
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .card-line-secondary {
+    font-family: var(--font-sans);
+    font-size: 28px;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+    line-height: 1.5;
+    margin-top: 6px;
+  }
+
+  /* ================= SCENE 4: Workflow ================= */
+  .s4-heading {
+    position: absolute;
+    top: 156px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-family: var(--font-sans);
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  .s4-svg {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    pointer-events: none;
+  }
+
+  .wf-node {
+    position: absolute;
+    top: 472px;
+    width: 264px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .wf-pill {
+    width: 264px;
+    height: 92px;
+    border-radius: 46px;
+    background: var(--bg-2);
+    border: 2px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  .wf-cmd {
+    margin-top: 30px;
+    font-family: var(--font-mono);
+    font-size: 26px;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  /* ================= SCENE 5: Dashboard Mock ================= */
+  .s5-shell {
+    position: absolute;
+    left: 72px;
+    top: 64px;
+    width: 1776px;
+    height: 952px;
+    background: rgba(13, 15, 20, 0.9);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .s5-topbar {
+    height: 76px;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
+    padding: 0 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .s5-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .s5-dots {
+    display: flex;
+    gap: 10px;
+  }
+
+  .s5-dots span {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .s5-title {
+    font-family: var(--font-mono);
+    font-size: 26px;
+    color: var(--text);
+    letter-spacing: 0.01em;
+  }
+
+  .s5-body {
+    flex: 1;
+    display: flex;
+    padding: 28px;
+    gap: 24px;
+    min-height: 0;
+  }
+
+  .s5-board {
+    flex: 2;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .s5-col {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .s5-col-top-bar {
+    height: 4px;
+    width: 100%;
+    flex-shrink: 0;
+  }
+
+  .s5-col-inner {
+    padding: 22px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    flex: 1;
+  }
+
+  .s5-col-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .s5-col-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .s5-col-name {
+    font-family: var(--font-mono);
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  .s5-doing {
+    background: rgba(13, 15, 20, 0.72);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+
+  .s5-doing-label {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    margin-bottom: 6px;
+  }
+
+  .s5-doing-text {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    color: var(--text);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .s5-tasks {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .s5-task-card {
+    background: rgba(13, 15, 20, 0.55);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .s5-task-title {
+    font-family: var(--font-sans);
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .s5-badge {
+    font-family: var(--font-mono);
+    font-size: 16px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--muted);
+    color: var(--muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .s5-log-panel {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 26px 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    overflow: hidden;
+  }
+
+  .s5-log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    font-family: var(--font-mono);
+    font-size: 19px;
+    line-height: 1.5;
+  }
+
+  .s5-log-line {
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: clip;
+  }
+
+  /* ================= SCENE 6: 4 Highlights 2x2 Grid ================= */
+  #scene-6 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .s6-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 540px);
+    grid-template-rows: repeat(2, 290px);
+    gap: 40px;
+  }
+
+  .s6-card {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    padding: 36px;
+  }
+
+  .s6-icon {
+    font-family: var(--font-mono);
+    font-size: 80px;
+    font-weight: 700;
+    height: 92px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    color: var(--text);
+    letter-spacing: 0.04em;
+  }
+
+  .s6-label {
+    font-family: var(--font-sans);
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  /* ================= SCENE 7: Outro ================= */
+  #scene-7 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .s7-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: -28px;
+  }
+
+  .s7-logo {
+    font-family: var(--font-mono);
+    font-size: 96px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+    line-height: 1.08;
+  }
+
+  .s7-tri {
+    width: 312px;
+    height: 4px;
+    margin-top: 22px;
+    margin-bottom: 52px;
+  }
+
+  .s7-cmd-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 16px;
+    font-family: var(--font-mono);
+    font-size: 30px;
+    color: var(--text);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 36px;
+  }
+
+  .s7-cmd-prompt {
+    color: var(--claude);
+    font-weight: 700;
+  }
+
+  .s7-credit {
+    position: absolute;
+    bottom: 64px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-family: var(--font-sans);
+    font-size: 20px;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+  }
+
+  /* Final fade to black overlay */
+  #blackout {
+    position: absolute;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bg-grid"></div>
+  <div class="bg-vignette"></div>
+
+  <!-- SCENE 1: 0.0 - 3.0 -->
+  <section id="scene-1" class="scene">
+    <div class="s1-terminal" id="s1-terminal">
+      <span class="s1-prompt">❯</span><span class="s1-cmd" id="s1-cmd"></span><span class="s1-cursor" id="s1-cursor"></span>
+    </div>
+  </section>
+
+  <!-- SCENE 2: 3.0 - 7.0 -->
+  <section id="scene-2" class="scene">
+    <div class="s2-wrap">
+      <div class="s2-title" id="s2-title">orch</div>
+      <div class="tri-line" id="s2-line">
+        <div class="seg-claude"></div>
+        <div class="seg-gemini"></div>
+        <div class="seg-deepseek"></div>
+      </div>
+      <div class="s2-subtitle" id="s2-subtitle">一个主控，一支 AI 小队</div>
+    </div>
+    <div class="s2-kaomoji" id="s2-kaomoji">(ง •̀_•́)ง</div>
+  </section>
+
+  <!-- SCENE 3: 7.0 - 13.0 -->
+  <section id="scene-3" class="scene">
+    <svg class="s3-svg" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <mask id="mask-line-gemini">
+          <path id="s3-mask-gemini" d="M 860 372 C 860 516, 490 486, 490 636"
+                fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" />
+        </mask>
+        <mask id="mask-line-deepseek">
+          <path id="s3-mask-deepseek" d="M 1060 372 C 1060 516, 1430 486, 1430 636"
+                fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" />
+        </mask>
+        <radialGradient id="glow-gemini" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#6E9BFF" stop-opacity="0.95" />
+          <stop offset="45%" stop-color="#6E9BFF" stop-opacity="0.35" />
+          <stop offset="100%" stop-color="#6E9BFF" stop-opacity="0" />
+        </radialGradient>
+        <radialGradient id="glow-deepseek" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#3FC8B4" stop-opacity="0.95" />
+          <stop offset="45%" stop-color="#3FC8B4" stop-opacity="0.35" />
+          <stop offset="100%" stop-color="#3FC8B4" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+
+      <!-- Dashed lines revealed by mask -->
+      <path d="M 860 372 C 860 516, 490 486, 490 636"
+            fill="none" stroke="#6E9BFF" stroke-width="2.5" stroke-dasharray="10 8"
+            stroke-opacity="0.85" mask="url(#mask-line-gemini)" />
+      <path d="M 1060 372 C 1060 516, 1430 486, 1430 636"
+            fill="none" stroke="#3FC8B4" stroke-width="2.5" stroke-dasharray="10 8"
+            stroke-opacity="0.85" mask="url(#mask-line-deepseek)" />
+
+      <!-- Flowing glowing dots -->
+      <g id="s3-dot-gemini" opacity="0">
+        <circle cx="0" cy="0" r="22" fill="url(#glow-gemini)" />
+        <circle cx="0" cy="0" r="6" fill="#6E9BFF" />
+        <circle cx="0" cy="0" r="2.5" fill="#E8E6E1" />
+      </g>
+      <g id="s3-dot-deepseek" opacity="0">
+        <circle cx="0" cy="0" r="22" fill="url(#glow-deepseek)" />
+        <circle cx="0" cy="0" r="6" fill="#3FC8B4" />
+        <circle cx="0" cy="0" r="2.5" fill="#E8E6E1" />
+      </g>
+    </svg>
+
+    <div class="agent-card claude" id="s3-card-claude">
+      <div class="accent-bar"></div>
+      <div class="card-head">
+        <span class="card-name">Claude</span>
+        <span class="card-role-tag">主控</span>
+      </div>
+      <div class="card-line-primary">读需求 · 写方案 · 拍板 · 写前端</div>
+    </div>
+
+    <div class="agent-card gemini" id="s3-card-gemini">
+      <div class="accent-bar"></div>
+      <div class="card-head">
+        <span class="card-name">Gemini</span>
+      </div>
+      <div class="card-line-primary">独立出方案</div>
+      <div class="card-line-secondary">审交互和文案</div>
+    </div>
+
+    <div class="agent-card deepseek" id="s3-card-deepseek">
+      <div class="accent-bar"></div>
+      <div class="card-head">
+        <span class="card-name">DeepSeek</span>
+      </div>
+      <div class="card-line-primary">写成块的后端</div>
+      <div class="card-line-secondary">审查 PR</div>
+    </div>
+  </section>
+
+  <!-- SCENE 4: 13.0 - 21.0 -->
+  <section id="scene-4" class="scene">
+    <div class="s4-heading" id="s4-heading">工作流</div>
+
+    <svg class="s4-svg" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="glow-claude-dot" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#E07A55" stop-opacity="1" />
+          <stop offset="40%" stop-color="#E07A55" stop-opacity="0.45" />
+          <stop offset="100%" stop-color="#E07A55" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <!-- Base horizontal connecting line behind capsules -->
+      <line id="s4-track-base" x1="220" y1="518" x2="1700" y2="518" stroke="#262C38" stroke-width="2" />
+      <!-- Lit trail line behind the dot -->
+      <line id="s4-track-lit" x1="220" y1="518" x2="220" y2="518" stroke="#E07A55" stroke-width="2.5" stroke-opacity="0.7" />
+    </svg>
+
+    <div class="wf-node" id="wf-node-0" style="left: 88px;">
+      <div class="wf-pill" id="wf-pill-0">说需求</div>
+      <div class="wf-cmd" id="wf-cmd-0">你</div>
+    </div>
+    <div class="wf-node" id="wf-node-1" style="left: 458px;">
+      <div class="wf-pill" id="wf-pill-1">双方案对比</div>
+      <div class="wf-cmd" id="wf-cmd-1">orch plan</div>
+    </div>
+    <div class="wf-node" id="wf-node-2" style="left: 828px;">
+      <div class="wf-pill" id="wf-pill-2">拍板</div>
+      <div class="wf-cmd" id="wf-cmd-2">你</div>
+    </div>
+    <div class="wf-node" id="wf-node-3" style="left: 1198px;">
+      <div class="wf-pill" id="wf-pill-3">派活</div>
+      <div class="wf-cmd" id="wf-cmd-3">orch dispatch</div>
+    </div>
+    <div class="wf-node" id="wf-node-4" style="left: 1568px;">
+      <div class="wf-pill" id="wf-pill-4">审查合并</div>
+      <div class="wf-cmd" id="wf-cmd-4">orch review</div>
+    </div>
+
+    <!-- Moving claude glow dot rendered above track & nodes -->
+    <svg class="s4-svg" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+      <g id="s4-dot" opacity="0">
+        <circle cx="0" cy="0" r="28" fill="url(#glow-claude-dot)" />
+        <circle cx="0" cy="0" r="8" fill="#E07A55" />
+        <circle cx="0" cy="0" r="3" fill="#E8E6E1" />
+      </g>
+    </svg>
+  </section>
+
+  <!-- SCENE 5: 21.0 - 27.5 -->
+  <section id="scene-5" class="scene">
+    <div class="s5-shell" id="s5-shell">
+      <div class="s5-topbar">
+        <div class="s5-topbar-left">
+          <div class="s5-dots">
+            <span style="background: var(--claude);"></span>
+            <span style="background: var(--gemini);"></span>
+            <span style="background: var(--deepseek);"></span>
+          </div>
+          <div class="s5-title">orch dashboard · 127.0.0.1:8765</div>
+        </div>
+      </div>
+
+      <div class="s5-body">
+        <div class="s5-board">
+          <!-- Claude column -->
+          <div class="s5-col" id="s5-col-0">
+            <div class="s5-col-top-bar" style="background: var(--claude);"></div>
+            <div class="s5-col-inner">
+              <div class="s5-col-header">
+                <span class="s5-col-dot" style="background: var(--claude);"></span>
+                <span class="s5-col-name">Claude</span>
+              </div>
+              <div class="s5-doing">
+                <div class="s5-doing-label">正在做</div>
+                <div class="s5-doing-text">对比两份方案…</div>
+              </div>
+              <div class="s5-tasks">
+                <div class="s5-task-card">
+                  <span class="s5-task-title">合成 final 方案</span>
+                  <span class="s5-badge" id="badge-c1">running</span>
+                </div>
+                <div class="s5-task-card">
+                  <span class="s5-task-title">写前端</span>
+                  <span class="s5-badge" id="badge-c2">queued</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Gemini column -->
+          <div class="s5-col" id="s5-col-1">
+            <div class="s5-col-top-bar" style="background: var(--gemini);"></div>
+            <div class="s5-col-inner">
+              <div class="s5-col-header">
+                <span class="s5-col-dot" style="background: var(--gemini);"></span>
+                <span class="s5-col-name">Gemini</span>
+              </div>
+              <div class="s5-doing">
+                <div class="s5-doing-label">正在做</div>
+                <div class="s5-doing-text">plan · 登录页方案</div>
+              </div>
+              <div class="s5-tasks">
+                <div class="s5-task-card">
+                  <span class="s5-task-title">独立方案</span>
+                  <span class="s5-badge" id="badge-g1">running</span>
+                </div>
+                <div class="s5-task-card">
+                  <span class="s5-task-title">审交互和文案</span>
+                  <span class="s5-badge" id="badge-g2">queued</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DeepSeek column -->
+          <div class="s5-col" id="s5-col-2">
+            <div class="s5-col-top-bar" style="background: var(--deepseek);"></div>
+            <div class="s5-col-inner">
+              <div class="s5-col-header">
+                <span class="s5-col-dot" style="background: var(--deepseek);"></span>
+                <span class="s5-col-name">DeepSeek</span>
+              </div>
+              <div class="s5-doing">
+                <div class="s5-doing-label">正在做</div>
+                <div class="s5-doing-text">dispatch · login-api</div>
+              </div>
+              <div class="s5-tasks">
+                <div class="s5-task-card">
+                  <span class="s5-task-title">login-api</span>
+                  <span class="s5-badge" id="badge-d1">running</span>
+                </div>
+                <div class="s5-task-card">
+                  <span class="s5-task-title">review #1</span>
+                  <span class="s5-badge" id="badge-d2">queued</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right 1/3 Log Panel -->
+        <div class="s5-log-panel" id="s5-log-panel">
+          <div class="s5-log-list" id="s5-log-list"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 6: 27.5 - 31.0 -->
+  <section id="scene-6" class="scene">
+    <div class="s6-grid">
+      <div class="s6-card" id="s6-card-0">
+        <div class="s6-icon">1</div>
+        <div class="s6-label">单文件</div>
+      </div>
+      <div class="s6-card" id="s6-card-1">
+        <div class="s6-icon">0</div>
+        <div class="s6-label">不用 pip install</div>
+      </div>
+      <div class="s6-card" id="s6-card-2">
+        <div class="s6-icon">⌘ ⊞</div>
+        <div class="s6-label">macOS / Windows 通用</div>
+      </div>
+      <div class="s6-card" id="s6-card-3">
+        <div class="s6-icon">≡</div>
+        <div class="s6-label">每次调用都留记录</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 7: 31.0 - 34.0 -->
+  <section id="scene-7" class="scene">
+    <div class="s7-wrap">
+      <div class="s7-logo" id="s7-logo">orch</div>
+      <div class="tri-line s7-tri" id="s7-line">
+        <div class="seg-claude"></div>
+        <div class="seg-gemini"></div>
+        <div class="seg-deepseek"></div>
+      </div>
+      <div class="s7-cmd-box" id="s7-cmd-box">
+        <span class="s7-cmd-prompt">❯</span>
+        <span>python orch.py init</span>
+      </div>
+    </div>
+    <div class="s7-credit" id="s7-credit">本片由 orch 制作 —— Claude 设计 · Gemini 渲染</div>
+  </section>
+
+  <div id="blackout"></div>
+</div>
+
+<script>
+(() => {
+  window.DURATION = 34;
+
+  const COLORS = {
+    bg: '#0D0F14',
+    bg2: '#151922',
+    line: '#262C38',
+    text: '#E8E6E1',
+    muted: '#8A90A0',
+    claude: '#E07A55',
+    gemini: '#6E9BFF',
+    deepseek: '#3FC8B4',
+    ok: '#7BD88F',
+  };
+
+  function clamp01(x) {
+    return x <= 0 ? 0 : x >= 1 ? 1 : x;
+  }
+
+  function easeOutCubic(x) {
+    const c = clamp01(x);
+    return 1 - Math.pow(1 - c, 3);
+  }
+
+  function easeInOutCubic(x) {
+    const c = clamp01(x);
+    return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+  }
+
+  function applyEnter(el, t, start, dur = 0.5, dy = 24) {
+    const p = easeOutCubic((t - start) / dur);
+    el.style.opacity = p.toFixed(4);
+    el.style.transform = `translate3d(0, ${((1 - p) * dy).toFixed(2)}px, 0)`;
+  }
+
+  function setSceneOpacity(el, opacity) {
+    if (opacity <= 0.0005) {
+      el.style.opacity = '0';
+      el.style.visibility = 'hidden';
+    } else {
+      el.style.opacity = opacity.toFixed(4);
+      el.style.visibility = 'visible';
+    }
+  }
+
+  // Standard 0.4s crossfade window: fades in [start, start+0.4], fades out [end, end+0.4]
+  function sceneAlpha(t, start, end, hasFadeIn = true, hasFadeOut = true) {
+    let a = 1;
+    if (hasFadeIn) {
+      if (t < start) return 0;
+      if (t < start + 0.4) a = Math.min(a, easeOutCubic((t - start) / 0.4));
+    }
+    if (hasFadeOut) {
+      if (t >= end + 0.4) return 0;
+      if (t > end) a = Math.min(a, 1 - easeOutCubic((t - end) / 0.4));
+    }
+    return clamp01(a);
+  }
+
+  function cubicBezier(p0, p1, p2, p3, u) {
+    const m = 1 - u;
+    const x = m * m * m * p0[0] + 3 * m * m * u * p1[0] + 3 * m * u * u * p2[0] + u * u * u * p3[0];
+    const y = m * m * m * p0[1] + 3 * m * m * u * p1[1] + 3 * m * u * u * p2[1] + u * u * u * p3[1];
+    return [x, y];
+  }
+
+  function hexToRgba(hex, alpha) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  // DOM references
+  const scenes = [1, 2, 3, 4, 5, 6, 7].map(n => document.getElementById(`scene-${n}`));
+
+  // Scene 1 refs
+  const s1Terminal = document.getElementById('s1-terminal');
+  const s1Cmd = document.getElementById('s1-cmd');
+  const s1Cursor = document.getElementById('s1-cursor');
+  const S1_TEXT = 'python orch.py dashboard';
+
+  // Scene 2 refs
+  const s2Title = document.getElementById('s2-title');
+  const s2Line = document.getElementById('s2-line');
+  const s2Subtitle = document.getElementById('s2-subtitle');
+  const s2Kaomoji = document.getElementById('s2-kaomoji');
+
+  // Scene 3 refs
+  const s3CardClaude = document.getElementById('s3-card-claude');
+  const s3CardGemini = document.getElementById('s3-card-gemini');
+  const s3CardDeepseek = document.getElementById('s3-card-deepseek');
+  const s3MaskGemini = document.getElementById('s3-mask-gemini');
+  const s3MaskDeepseek = document.getElementById('s3-mask-deepseek');
+  const s3DotGemini = document.getElementById('s3-dot-gemini');
+  const s3DotDeepseek = document.getElementById('s3-dot-deepseek');
+
+  const S3_LEN_GEMINI = s3MaskGemini.getTotalLength();
+  const S3_LEN_DEEPSEEK = s3MaskDeepseek.getTotalLength();
+  s3MaskGemini.style.strokeDasharray = `${S3_LEN_GEMINI}`;
+  s3MaskDeepseek.style.strokeDasharray = `${S3_LEN_DEEPSEEK}`;
+
+  const CURVE_GEMINI = [[860, 372], [860, 516], [490, 486], [490, 636]];
+  const CURVE_DEEPSEEK = [[1060, 372], [1060, 516], [1430, 486], [1430, 636]];
+
+  // Scene 4 refs
+  const s4Heading = document.getElementById('s4-heading');
+  const s4TrackLit = document.getElementById('s4-track-lit');
+  const s4Dot = document.getElementById('s4-dot');
+  const WF_CENTERS = [220, 590, 960, 1330, 1700];
+  const WF_COLORS = [COLORS.text, COLORS.gemini, COLORS.claude, COLORS.claude, COLORS.deepseek];
+  const wfNodes = [0, 1, 2, 3, 4].map(i => document.getElementById(`wf-node-${i}`));
+  const wfPills = [0, 1, 2, 3, 4].map(i => document.getElementById(`wf-pill-${i}`));
+  const wfCmds = [0, 1, 2, 3, 4].map(i => document.getElementById(`wf-cmd-${i}`));
+
+  // Scene 5 refs
+  const s5Shell = document.getElementById('s5-shell');
+  const s5Cols = [0, 1, 2].map(i => document.getElementById(`s5-col-${i}`));
+  const s5LogPanel = document.getElementById('s5-log-panel');
+  const s5LogList = document.getElementById('s5-log-list');
+  const badgeC1 = document.getElementById('badge-c1');
+  const badgeC2 = document.getElementById('badge-c2');
+  const badgeG1 = document.getElementById('badge-g1');
+  const badgeG2 = document.getElementById('badge-g2');
+  const badgeD1 = document.getElementById('badge-d1');
+  const badgeD2 = document.getElementById('badge-d2');
+
+  const LOG_LINES = [
+    { prefix: '[gemini]  ', rest: ' reading plans/brief.md', color: COLORS.gemini },
+    { prefix: '[gemini]  ', rest: ' drafting plan…', color: COLORS.gemini },
+    { prefix: '[deepseek]', rest: ' tasks/login-api.md received', color: COLORS.deepseek },
+    { prefix: '[deepseek]', rest: ' writing src/api/login.py', color: COLORS.deepseek },
+    { prefix: '[deepseek]', rest: ' pytest tests/test_login.py', color: COLORS.deepseek },
+    { prefix: '[deepseek]', rest: ' 6 passed', color: COLORS.deepseek },
+    { prefix: '[gemini]  ', rest: ' plan → plans/1124-gemini.md', color: COLORS.gemini },
+    { prefix: '[deepseek]', rest: ' receipt → receipts/login-api.json', color: COLORS.deepseek },
+    { prefix: '[review]  ', rest: ' verdict: 通过', color: COLORS.muted },
+    { prefix: '[orch]    ', rest: ' all tasks done (๑•̀ㅂ•́)و✧', color: COLORS.muted },
+  ];
+
+  // Pre-build 10 log slot nodes for deterministic fast updates
+  const logSlotEls = [];
+  for (let i = 0; i < 10; i++) {
+    const lineEl = document.createElement('div');
+    lineEl.className = 's5-log-line';
+    const prefEl = document.createElement('span');
+    const restEl = document.createElement('span');
+    restEl.style.color = COLORS.text;
+    lineEl.appendChild(prefEl);
+    lineEl.appendChild(restEl);
+    s5LogList.appendChild(lineEl);
+    logSlotEls.push({ lineEl, prefEl, restEl });
+  }
+
+  // Scene 6 refs
+  const s6Cards = [0, 1, 2, 3].map(i => document.getElementById(`s6-card-${i}`));
+
+  // Scene 7 refs
+  const s7Logo = document.getElementById('s7-logo');
+  const s7Line = document.getElementById('s7-line');
+  const s7CmdBox = document.getElementById('s7-cmd-box');
+  const s7Credit = document.getElementById('s7-credit');
+  const blackout = document.getElementById('blackout');
+
+  function styleBadge(el, text, mode, agentColor, t) {
+    el.textContent = text;
+    if (mode === 'running') {
+      const breath = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2));
+      el.style.color = agentColor;
+      el.style.borderColor = agentColor;
+      el.style.background = hexToRgba(agentColor, 0.12);
+      el.style.opacity = breath.toFixed(4);
+    } else if (mode === 'ok') {
+      el.style.color = COLORS.ok;
+      el.style.borderColor = COLORS.ok;
+      el.style.background = hexToRgba(COLORS.ok, 0.12);
+      el.style.opacity = '1';
+    } else {
+      el.style.color = COLORS.muted;
+      el.style.borderColor = COLORS.line;
+      el.style.background = 'transparent';
+      el.style.opacity = '1';
+    }
+  }
+
+  window.renderAt = function renderAt(tRaw) {
+    const t = Math.max(0, Math.min(window.DURATION, Number(tRaw) || 0));
+
+    // ---- SCENE 1 (0.0 - 3.0, slides up & fades out 3.0 - 3.4) ----
+    const a1 = sceneAlpha(t, 0.0, 3.0, false, true);
+    setSceneOpacity(scenes[0], a1);
+    if (a1 > 0) {
+      const enterP = easeOutCubic(t / 0.3);
+      const exitP = t > 3.0 ? easeInOutCubic((t - 3.0) / 0.4) : 0;
+      const yOffset = (1 - enterP) * 16 - exitP * 80;
+      s1Terminal.style.opacity = enterP.toFixed(4);
+      s1Terminal.style.transform = `translate3d(0, ${yOffset.toFixed(2)}px, 0)`;
+
+      const typedCount = t < 0.6 ? 0 : Math.min(S1_TEXT.length, Math.floor((t - 0.6) / 0.05) + 1);
+      s1Cmd.textContent = S1_TEXT.slice(0, typedCount);
+
+      // Cursor blinks with 1s period; solid while actively typing [0.6, 1.82]
+      const typingActive = t >= 0.6 && t <= 0.6 + S1_TEXT.length * 0.05;
+      const blinkPhase = (((t - 0.1) % 1.0) + 1.0) % 1.0;
+      const cursorOn = typingActive || blinkPhase < 0.5;
+      s1Cursor.style.opacity = cursorOn ? '1' : '0';
+    }
+
+    // ---- SCENE 2 (3.0 - 7.0) ----
+    const a2 = sceneAlpha(t, 3.0, 7.0, true, true);
+    setSceneOpacity(scenes[1], a2);
+    if (a2 > 0) {
+      applyEnter(s2Title, t, 3.12, 0.5, 24);
+      const lineP = easeOutCubic((t - 3.45) / 0.6);
+      s2Line.style.transform = `scaleX(${lineP.toFixed(4)})`;
+      s2Line.style.opacity = clamp01(lineP * 2).toFixed(4);
+      applyEnter(s2Subtitle, t, 3.95, 0.5, 24);
+      applyEnter(s2Kaomoji, t, 4.65, 0.5, 20);
+    }
+
+    // ---- SCENE 3 (7.0 - 13.0) ----
+    const a3 = sceneAlpha(t, 7.0, 13.0, true, true);
+    setSceneOpacity(scenes[2], a3);
+    if (a3 > 0) {
+      applyEnter(s3CardClaude, t, 7.08, 0.5, 24);
+      applyEnter(s3CardGemini, t, 7.20, 0.5, 24);
+      applyEnter(s3CardDeepseek, t, 7.32, 0.5, 24);
+
+      // Dashed lines draw over 0.8s starting at 7.85s
+      const drawP = easeInOutCubic((t - 7.85) / 0.8);
+      s3MaskGemini.style.strokeDashoffset = (S3_LEN_GEMINI * (1 - drawP)).toFixed(2);
+      s3MaskDeepseek.style.strokeDashoffset = (S3_LEN_DEEPSEEK * (1 - drawP)).toFixed(2);
+
+      // Glowing dots travel back and forth along each dashed curve after 8.65s
+      if (t >= 8.65) {
+        const dotFade = easeOutCubic((t - 8.65) / 0.35);
+        const dt = t - 8.65;
+        // Ping-pong 0 -> 1 -> 0 with half-period 1.5s
+        const halfPeriod = 1.5;
+        const cycleG = ((dt + 0.55) / halfPeriod) % 2;
+        const uG = easeInOutCubic(cycleG <= 1 ? cycleG : 2 - cycleG);
+        const [gx, gy] = cubicBezier(...CURVE_GEMINI, uG);
+        s3DotGemini.setAttribute('transform', `translate(${gx.toFixed(2)}, ${gy.toFixed(2)})`);
+        s3DotGemini.setAttribute('opacity', dotFade.toFixed(4));
+
+        const cycleD = ((dt + 0.45) / halfPeriod) % 2;
+        const uD = easeInOutCubic(cycleD <= 1 ? cycleD : 2 - cycleD);
+        const [dx, dy] = cubicBezier(...CURVE_DEEPSEEK, uD);
+        s3DotDeepseek.setAttribute('transform', `translate(${dx.toFixed(2)}, ${dy.toFixed(2)})`);
+        s3DotDeepseek.setAttribute('opacity', dotFade.toFixed(4));
+      } else {
+        s3DotGemini.setAttribute('opacity', '0');
+        s3DotDeepseek.setAttribute('opacity', '0');
+      }
+    }
+
+    // ---- SCENE 4 (13.0 - 21.0) ----
+    const a4 = sceneAlpha(t, 13.0, 21.0, true, true);
+    setSceneOpacity(scenes[3], a4);
+    if (a4 > 0) {
+      applyEnter(s4Heading, t, 13.05, 0.5, 24);
+      for (let i = 0; i < 5; i++) {
+        applyEnter(wfNodes[i], t, 13.12 + i * 0.12, 0.5, 24);
+      }
+
+      // Linear 7s motion from left to right: [13.6, 20.6], x from 140 to 1780
+      const startX = 140;
+      const endX = 1780;
+      const dotStart = 13.6;
+      const dotDur = 7.0;
+      const progress = clamp01((t - dotStart) / dotDur);
+      const dotX = startX + (endX - startX) * progress;
+
+      // Dot visibility: fade in 0.25s at start, fade out 0.25s at end
+      let dotOpacity = 0;
+      if (t >= dotStart && t <= dotStart + dotDur + 0.35) {
+        const fin = easeOutCubic((t - dotStart) / 0.25);
+        const fout = t > dotStart + dotDur ? 1 - easeOutCubic((t - (dotStart + dotDur)) / 0.3) : 1;
+        dotOpacity = fin * fout;
+      }
+      s4Dot.setAttribute('transform', `translate(${dotX.toFixed(2)}, 518)`);
+      s4Dot.setAttribute('opacity', dotOpacity.toFixed(4));
+
+      // Lit progress trail along track [220, 1700]
+      const trailX = Math.max(220, Math.min(1700, dotX));
+      s4TrackLit.setAttribute('x2', trailX.toFixed(2));
+
+      // Light up each node's border when dot passes its center and keep it lit
+      for (let i = 0; i < 5; i++) {
+        const passTime = dotStart + ((WF_CENTERS[i] - startX) / (endX - startX)) * dotDur;
+        const litP = t >= passTime ? easeOutCubic((t - passTime) / 0.28) : 0;
+        const color = WF_COLORS[i];
+        if (litP > 0.001) {
+          wfPills[i].style.borderColor = color;
+          wfPills[i].style.boxShadow = `0 0 ${(22 * litP).toFixed(1)}px ${hexToRgba(color, 0.28 * litP)}`;
+          wfCmds[i].style.color = color === COLORS.text ? COLORS.text : color;
+        } else {
+          wfPills[i].style.borderColor = COLORS.line;
+          wfPills[i].style.boxShadow = 'none';
+          wfCmds[i].style.color = COLORS.muted;
+        }
+      }
+    }
+
+    // ---- SCENE 5 (21.0 - 27.5) ----
+    const a5 = sceneAlpha(t, 21.0, 27.5, true, true);
+    setSceneOpacity(scenes[4], a5);
+    if (a5 > 0) {
+      applyEnter(s5Shell, t, 21.0, 0.45, 20);
+      for (let i = 0; i < 3; i++) {
+        applyEnter(s5Cols[i], t, 21.12 + i * 0.12, 0.5, 24);
+      }
+      applyEnter(s5LogPanel, t, 21.48, 0.5, 24);
+
+      // Card statuses by timestamp per §3
+      styleBadge(badgeC1, 'running', 'running', COLORS.claude, t);
+      styleBadge(badgeC2, 'queued', 'queued', COLORS.claude, t);
+
+      if (t >= 23.0) {
+        styleBadge(badgeG1, 'done', 'ok', COLORS.gemini, t);
+      } else {
+        styleBadge(badgeG1, 'running', 'running', COLORS.gemini, t);
+      }
+
+      if (t >= 24.0) {
+        styleBadge(badgeG2, 'running', 'running', COLORS.gemini, t);
+      } else {
+        styleBadge(badgeG2, 'queued', 'queued', COLORS.gemini, t);
+      }
+
+      if (t >= 25.0) {
+        styleBadge(badgeD1, '回执:done', 'ok', COLORS.deepseek, t);
+      } else {
+        styleBadge(badgeD1, 'running', 'running', COLORS.deepseek, t);
+      }
+
+      if (t >= 26.0) {
+        styleBadge(badgeD2, '通过', 'ok', COLORS.deepseek, t);
+      } else {
+        styleBadge(badgeD2, 'queued', 'queued', COLORS.deepseek, t);
+      }
+
+      // Log panel: 1 line every 0.35s starting at 22.3s, max 10 visible, scroll up if > 10
+      const logStart = 22.3;
+      const logStep = 0.35;
+      const count = t < logStart ? 0 : Math.min(LOG_LINES.length, Math.floor((t - logStart) / logStep) + 1);
+      const startIdx = Math.max(0, count - 10);
+
+      for (let slot = 0; slot < 10; slot++) {
+        const idx = startIdx + slot;
+        const { lineEl, prefEl, restEl } = logSlotEls[slot];
+        if (idx < count) {
+          const item = LOG_LINES[idx];
+          const appearAt = logStart + idx * logStep;
+          const p = easeOutCubic((t - appearAt) / 0.25);
+          prefEl.textContent = item.prefix;
+          prefEl.style.color = item.color;
+          restEl.textContent = item.rest;
+          lineEl.style.opacity = p.toFixed(4);
+          lineEl.style.transform = `translate3d(0, ${((1 - p) * 10).toFixed(2)}px, 0)`;
+          lineEl.style.visibility = 'visible';
+        } else {
+          prefEl.textContent = '';
+          restEl.textContent = '';
+          lineEl.style.opacity = '0';
+          lineEl.style.visibility = 'hidden';
+        }
+      }
+    }
+
+    // ---- SCENE 6 (27.5 - 31.0) ----
+    const a6 = sceneAlpha(t, 27.5, 31.0, true, true);
+    setSceneOpacity(scenes[5], a6);
+    if (a6 > 0) {
+      for (let i = 0; i < 4; i++) {
+        applyEnter(s6Cards[i], t, 27.62 + i * 0.12, 0.5, 24);
+      }
+    }
+
+    // ---- SCENE 7 (31.0 - 34.0) ----
+    const a7 = sceneAlpha(t, 31.0, 34.0, true, false);
+    setSceneOpacity(scenes[6], a7);
+    if (a7 > 0) {
+      applyEnter(s7Logo, t, 31.10, 0.5, 24);
+      const lineP7 = easeOutCubic((t - 31.35) / 0.6);
+      s7Line.style.transform = `scaleX(${lineP7.toFixed(4)})`;
+      s7Line.style.opacity = clamp01(lineP7 * 2).toFixed(4);
+      applyEnter(s7CmdBox, t, 31.55, 0.5, 24);
+      applyEnter(s7Credit, t, 31.80, 0.5, 18);
+    }
+
+    // ---- Final 0.6s fade to black (33.4 - 34.0) ----
+    const fadeBlack = t >= 33.4 ? easeInOutCubic((t - 33.4) / 0.56) : 0;
+    blackout.style.opacity = fadeBlack.toFixed(4);
+  };
+
+  // Render initial state
+  window.renderAt(0);
+})();
+</script>
+</body>
+</html>

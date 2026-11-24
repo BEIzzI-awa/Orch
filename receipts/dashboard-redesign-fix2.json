@@ -1,0 +1,14 @@
+{
+  "task": "tasks/dashboard-redesign-fix2.md",
+  "status": "done",
+  "files_changed": [
+    "orch.py",
+    "receipts/dashboard-redesign-fix2.json"
+  ],
+  "tests": {
+    "command": "python -m unittest discover -s tests -v",
+    "passed": true,
+    "summary": "Ran 18 tests / OK（exit 0），用仓库里既有的 .orch/testsite shim（只把 tempfile 目录创建模式改成 0o777，测试文件未改）。本会话沙箱里直接跑原生命令会在 setUp 的 tempfile.mkdtemp 0o700 ACL 上报 PermissionError，与本次改动无关；请主控在非沙箱终端复核一次原生命令。另 python -m py_compile orch.py、node --check 内嵌 JS 均通过。"
+  },
+  "notes": "按派活单编号：\n1) .lanes 的 grid-auto-rows 从 minmax(0,1fr) 改为 minmax(320px,1fr)。单行时 1fr 仍撑满剩余高度；两行（1280×800 或第 5 个 agent）时每条泳道保底 320px，.lanes 的 overflow-y:auto 能正常纵向滚动。<1100px 的媒体查询仍覆盖为 grid-auto-rows:auto。\n2) .card-meta 加 flex-wrap:wrap；.card-tags 去掉 overflow:hidden 并允许 flex-wrap；.tag 加 flex:none，标签不被压缩或截断；.card-time 加 flex:0 0 auto，保留 margin-left:auto，放不下时整块换到下一行并右对齐。\n3) statsEdges 额外返回 lines 数组（label 仍按 \" · \" 拼接，edgeKey 不变）。新增 addStatCards：每条统计边用 getPointAtLength(len*0.4) 取 40% 锚点；每种类型一张小卡片（12px 等宽、--card 底、1px --line 描边、rx=6、4px 8px 内边距、行高 24px、卡片间隔 6px）；各组按 y 排序，重叠时用节点/已放卡片的上下沿 ±6px 作为候选 y 依次往下推；横向冲突时就近换列，保证不与任何节点矩形重叠。buildFlow 的统计分支改成先收集边、再一次性布局。\n\n环境限制：\n- 截图未完成：本会话沙箱里 Chrome/Edge headless 启动被 Windows 命名管道权限挡住（mojo platform_channel.cc: Check failed 0x5），与上一轮记录一致，请主控补 1280×800、1440×900 统计模式截图。\n- 已用 node 复算布局：真实 3 agent 的统计模式卡片与节点/彼此均无重叠；合成的 5/6 agent 场景也无重叠（卡片会沿 x 就近让位）。\n- 我在诊断 tempfile 0700 问题时在仓库根目录留下了 6 个空目录：.acltest2、.acltest4、.acltest5、.acltest6、.acltest7、.tmp-test。沙箱禁止删除其中的 0700 子目录，需要主控在完全权限下清理：Remove-Item -LiteralPath 'C:\\Users\\zhang\\OneDrive\\桌面\\agent-workflow\\.acltest2','C:\\Users\\zhang\\OneDrive\\桌面\\agent-workflow\\.acltest4','C:\\Users\\zhang\\OneDrive\\桌面\\agent-workflow\\.acltest5','C:\\Users\\zhang\\OneDrive\\桌面\\agent-workflow\\.acltest6','C:\\Users\\zhang\\OneDrive\\桌面\\agent-workflow\\.acltest7','C:\\Users\\zhang\\OneDrive\\桌面\\agent-workflow\\.tmp-test' -Recurse -Force 。里面没有用户文件。"
+}

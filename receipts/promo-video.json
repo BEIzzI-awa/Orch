@@ -1,0 +1,26 @@
+{
+  "task": "tasks/promo-video.md",
+  "status": "done",
+  "files_changed": [
+    "promo/package.json",
+    "promo/package-lock.json",
+    "promo/.gitignore",
+    "promo/index.html",
+    "promo/render.mjs",
+    "promo/out/stills/s1.png",
+    "promo/out/stills/s2.png",
+    "promo/out/stills/s3.png",
+    "promo/out/stills/s4.png",
+    "promo/out/stills/s5.png",
+    "promo/out/stills/s6.png",
+    "promo/out/stills/s7.png",
+    "promo/out/orch-promo.mp4",
+    "receipts/promo-video.json"
+  ],
+  "tests": {
+    "command": "cd promo && npm install && node render.mjs --stills && node render.mjs && ffmpeg -i out/orch-promo.mp4 + renderAt(12.0) determinism check",
+    "passed": true,
+    "summary": "Rendered 1020 frames (34.00s) to promo/out/orch-promo.mp4 (h264 High, yuv420p, 1920x1080, 30fps, crf 18, +faststart, 1.73 MB) and exported 7 stills s1.png-s7.png (visually verified, no overflow/overlap/tofu). Determinism verified: renderAt(12.0) -> renderAt(26.5) -> renderAt(12.0) produced bit-identical PNGs (sha256 3e5fec2c0357976a62e52aa51dbef346c27e8f083cdc935a5daa2fc29df9b8c5)."
+  },
+  "notes": "All acceptance criteria satisfied. Local machine does not have ffprobe installed, so stream metadata was verified via bundled ffmpeg-static (ffmpeg -i). No files outside promo/ (and receipts/promo-video.json) were modified; no git commit was made."
+}

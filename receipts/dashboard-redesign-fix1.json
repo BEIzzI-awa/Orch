@@ -1,0 +1,14 @@
+{
+  "task": "tasks/dashboard-redesign-fix1.md",
+  "status": "done",
+  "files_changed": [
+    "orch.py",
+    "receipts/dashboard-redesign-fix1.json"
+  ],
+  "tests": {
+    "command": "python -m unittest discover -s tests -v",
+    "passed": true,
+    "summary": "Ran 18 tests / OK（exit 0）。本会话沙箱里直接跑会在 setUp 因 tempfile.mkdtemp 的 0o700 ACL 报 PermissionError（与本次改动无关），所以用上一轮留下的 .orch/testsite（PYTHONPATH shim，只把 os.mkdir 模式改成 0o777）运行同一套测试，测试文件未改。另用 node --check 检查了内嵌 JS（通过），python -m py_compile orch.py 通过。"
+  },
+  "notes": "按派活单编号：\n1) loadLog 开头记录 isFirst = logOff === 0，末尾改为 isFirst || (atBottom && j.text)，删掉 logOff === j.size 的强制拉底。\n2) 事件流开始事件与 statsEdges 的标签改用 WF_LABEL；KIND 只保留在卡片标签。\n3) statsEdges 改为按 agent 聚合 counts，每个 agent 一条边，标签按 并列方案/派活执行/代码审查/交互验收/通用调用 顺序拼成「并列方案 ×1 · 交互验收 ×2」；edgeKey 纳入 label，count 变化会触发重绘，addStaticLabel 不再追加 ×count。\n4) CSS 把 .edge.recent .edge-line 并入 .edge.on 规则：实线、2px、来源 agent 色、drop-shadow，不再是虚线。\n5) buildFlow 里常驻边 --c：need 用 var(--user)，baseline/stats 用 agentColor(e.to)；默认线仍是 --line-2，.edge.hl 放在 CSS 最后覆盖为 --c；箭头 marker 默认暗色，active/recent 或 .hl 时切到对应高亮色。\n6) loadLog 顶部加 if (!r || logBusy) return;。\n7) 焦点槽小标题按 cur.status 显示 排队中/正在做；data-live 用 cur.started || cur.created || \"\"。\n8) working 播报用 cut(title, 36)；showBroadcast 新增 fullText 参数写入 #bc-text.title，并行后缀也同步进 fullText。\n9) .lanes 改 repeat(auto-fit,minmax(230px,1fr))。\n10) .lanes 用 grid-auto-rows:minmax(0,1fr) + align-content:stretch；.lane 高度 100%、去掉 max-height；.cards 改 flex:1 1 auto 独立滚动；窄屏媒体查询恢复 height:auto/overflow:visible。\n11) 节点改 240×60；user=130、commander=420、弧心=920、两列=800/1050，超过 4 个其余节点提前分两列（每列按数量动态分布 y，最多 5 个不重叠）；pathFor 进出点从 ±100 改 ±120；名字 fitText(...,15,200,18)，角色 12px + fitText(...,12,200)，全文放在节点 <title>（label · role）。\n12) renderEvents 无事件时输出「暂无动态 — 下发第一条任务后会在这里实时记录」。\n13) error 播报有 run 时用 {agent} 的任务失败了…，取不到 run 时用「最近一条任务失败了 — 点这里查看日志」。\n14) loadTab 读取 res.status：404/403/网络分别显示指定三条文案；网络异常时 apply 也会重新 loadTab（MISSING_FILE / FILE_NET_ERR 都重试）。\n15) 抽屉副标题 exit 改成 退出码。\n\n其他：只改了 DASHBOARD_HTML，后端 compute_workflow 和 /api/* 未动；日志字号保持 12.5px；没有 git commit。测试命令直接在本会话沙箱里跑会因 tempfile.mkdtemp 的 0o700 ACL 在 setUp 报 PermissionError（与本次改动无关），用 .orch/testsite 的 PYTHONPATH shim 跑同一套测试得到 Ran 18 tests / OK（exit 0），测试文件未改。node --check 检查内嵌 JS 通过。浏览器截图未做：本会话沙箱里 Edge/Chrome 启动仍被 Windows 命名管道权限挡住（mojo platform_channel 拒绝访问），请主控按计划补 1440×900、1920×1080 截图。"
+}

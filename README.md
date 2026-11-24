@@ -1,0 +1,115 @@
+# orch：多 agent 小总控 (ง •̀_•́)ง
+
+让 Claude Code 当主控，通过 `orch.py` 调用 Gemini CLI 和 DeepSeek（经由 Codex CLI），
+并在浏览器看板上实时查看每个 agent 在做什么。
+
+- 单文件、只用 Python 标准库，**不需要 pip install**
+- macOS / Windows 通用（需要 **Python 3.11+**）
+- 每次调用都会留下记录：任务内容、实时日志、输出文件、回执
+
+---
+
+## 1. 安装前准备
+
+| 东西 | macOS | Windows |
+|---|---|---|
+| Python 3.11+ | `brew install python` 或去 python.org 下载 | python.org 下载，安装时勾选 **Add to PATH** |
+| Node.js 18+ | `brew install node` | nodejs.org 下载 LTS 版 |
+| git | `xcode-select --install` | git-scm.com 下载 |
+
+> macOS 自带的 `python3` 可能是 3.9，版本不够。用 `python3 --version` 检查一下。
+> Windows 上命令一般是 `python` 或 `py`，下文的 `python` 请按你电脑的实际情况替换。
+
+然后安装三个 CLI：
+
+```bash
+npm install -g @anthropic-ai/claude-code   # Claude Code（安装方式以官方文档为准）
+npm install -g @google/gemini-cli          # Gemini CLI
+npm install -g @openai/codex               # Codex CLI（用来跑 DeepSeek）
+```
+
+### Gemini：用 Google 账号登录
+运行一次 `gemini`，选择 **Login with Google**（不要选 API key），登录后 Pro 订阅的额度会自动生效。
+额度看起来没变时，退出后重新打开 Gemini CLI，再用 `/stats` 检查。
+
+### DeepSeek：让 Codex 走 DeepSeek
+推荐直接用 DeepSeek 官方的一键配置脚本（会先备份你原来的 Codex 配置）：
+
+- Windows（PowerShell）：`irm https://cdn.deepseek.com/api-docs/codex-deepseek-setup-en.ps1 | iex`
+- macOS：`bash <(curl -fsSL https://cdn.deepseek.com/api-docs/codex-deepseek-setup.sh)`
+
+按提示选择模型、输入 API Key（以 `sk-` 开头）。配好后先手动试一次：
+
+```bash
+codex exec -m deepseek-v4-pro "说一句你好"
+```
+
+想改用 DeepSeek Harness（dsh）的话，`agents.toml` 里留了注释掉的那一行，换过去就行。
+
+---
+
+## 2. 在项目里启用
+
+把 `orch.py` 复制到你的项目根目录，然后：
+
+```bash
+python orch.py init      # 生成 agents.toml、tasks/_TEMPLATE.md，并在 CLAUDE.md 里写入工作流说明
+python orch.py doctor    # 检查每个 CLI 是否都找得到
+python orch.py dashboard # 打开看板（会自动开浏览器），这个窗口保持开着
+```
+
+之后另开一个终端运行 `claude`，直接跟它说需求就行。
+`CLAUDE.md` 里已经写好了流程，它会自己调用 orch。
+
+---
+
+## 3. 命令一览
+
+| 命令 | 作用 |
+|---|---|
+| `python orch.py plan "需求" --bg` | 让 Gemini 独立出方案，输出到 `plans/` |
+| `python orch.py run gemini -f 设计稿.md --out plans/ux.md` | 通用调用（这里是审交互和文案） |
+| `python orch.py dispatch tasks/xxx.md` | 把派活单发给 DeepSeek（默认后台），回执写到 `receipts/xxx.json` |
+| `python orch.py review` | 让 DeepSeek 审查当前分支相对 main 的改动（每个分支最多 2 轮） |
+| `python orch.py status` | 列出最近的任务 |
+| `python orch.py logs <id> -f` | 实时跟踪某个任务的输出 |
+| `python orch.py wait <id>` | 等任务结束（默认最多 9 分钟） |
+| `python orch.py stop <id>` | 停止任务（看板上也有「停止」按钮） |
+
+`<id>` 只写开头几位也可以，比如 `1124-1830`。
+
+---
+
+## 4. 看板
+
+- 每个 agent 一列，最上面显示它**现在正在做什么**
+- 点任意一张卡片：右侧显示**实时输出**、任务内容、输出文件、回执、派活单
+- 卡片标签：`回执:done`、`通过` / `要改`（审查结论）、`⚠`（比如 agent 结束了却没写回执）
+- 只监听 `127.0.0.1`，局域网里的其他设备访问不到
+
+---
+
+## 5. 换 agent / 改参数
+
+全部在 `agents.toml` 里改，例如：
+
+```toml
+[agents.deepseek]
+label = "DeepSeek"
+role = "写成块的后端"
+cmd = ["codex", "exec", "--full-auto", "-m", "deepseek-v4-pro", "-"]
+```
+
+- 任务内容默认通过 **stdin** 传给 agent；如果 `cmd` 里写了 `{prompt_file}`，就换成任务文件的路径（比如 dsh）
+- 想换成其他 CLI，只要改 `cmd`（前提是它有「做完一个任务就退出」的非交互模式）
+- 再加一个 agent，就多写一段 `[agents.名字]`，看板会自动多出一列
+
+---
+
+## 6. 注意事项
+
+- **权限**：`--full-auto` 允许 DeepSeek 在项目目录里改文件、跑命令。重要项目请先 commit，出问题时 `git` 可以回滚
+- **冲突**：DeepSeek 写后端时，Claude 同时写前端，尽量让两边改不同的目录。如果经常冲突，下一步可以给 orch 加上「每个任务一个 git worktree」
+- **密钥**：API key 只放在各个 CLI 自己的配置或环境变量里，不要写进派活单
+- `.orch/` 和 `logs/` 已经加进 `.gitignore`；`plans/`、`tasks/`、`receipts/`、`reviews/` 建议提交，方便以后回顾
+- 电脑休眠或进程被关掉后，正在跑的任务会显示为「失联」，重新 dispatch 就行

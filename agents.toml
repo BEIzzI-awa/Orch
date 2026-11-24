@@ -1,0 +1,47 @@
+# orch 的 agent 配置。每个 [agents.<名字>] 是一个可以调用的 agent。
+# cmd   : 要执行的命令（列表写法，不经过 shell）。任务内容怎么传给 agent：
+#         - 默认通过 stdin 传进去
+#         - cmd 里写了 {prompt_file}：换成任务文件的路径（agent 自己去读），不再用 stdin
+#         - cmd 里写了 {prompt}：直接换成任务全文（任务很长时不推荐，尤其是 Windows）
+# label : 看板上显示的名字      role : 一句话说明它负责什么
+# env   : （可选）额外的环境变量，例如 env = { NO_COLOR = "1" }
+# 改完后运行  python orch.py doctor  检查。
+
+[settings]
+dashboard_port = 8765
+max_review_rounds = 2      # 每个分支最多自动审查几轮
+default_dispatch_to = "deepseek"
+default_plan_agent = "gemini"
+default_review_agent = "deepseek-review"
+commander = "claude"
+
+[agents.claude]
+label = "Claude"
+role = "总指挥：大框架 · 审美设计 · 验收"
+color = "#E07A55"
+cmd = ["claude", "-p"]
+
+[agents.gemini]
+label = "Gemini (Antigravity)"
+role = "副指挥：设计灵感 · 文案润色 · 并列方案 · 验收"
+color = "#6E9BFF"
+# Gemini CLI 已不支持用 Google 账号登录，改用 Antigravity CLI (agy) 的 headless 模式。
+# agy 从参数读任务，所以用 {prompt_file}：orch 会换成任务文件路径，让它自己去读。
+cmd = ["agy", "-p", "Read the file {prompt_file} and carry out the task described in it."]
+
+[agents.deepseek]
+label = "DeepSeek"
+role = "执行：前端 + 成块代码"
+color = "#3FC8B4"
+# 通过 DeepSeek Harness (dsh) 的 headless 模式调用：做完一个任务就退出。
+# {prompt_file} 会被换成任务文件路径，让 dsh 自己去读。模型在 dsh 自己的配置里选。
+cmd = ["dsh", "--profile", "headless", "Read the file {prompt_file} and carry out the task described in it."]
+# 备用：通过 Codex CLI 调用
+# cmd = ["codex", "exec", "--full-auto", "-m", "deepseek-v4-pro", "-"]
+
+[agents.deepseek-review]
+label = "DeepSeek Review"
+role = "审查 PR（只读）"
+color = "#2FA89A"
+cmd = ["dsh", "--profile", "headless", "Read the file {prompt_file} and carry out the task described in it. Do not modify any files."]
+# 备用：cmd = ["codex", "exec", "-m", "deepseek-flash", "-"]
