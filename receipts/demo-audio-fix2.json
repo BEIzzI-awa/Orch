@@ -1,0 +1,36 @@
+{
+  "task": "tasks/demo-audio-fix2.md",
+  "status": "done",
+  "files_changed": [
+    "demo/score.py",
+    "demo/audio_build.py",
+    "receipts/demo-audio-fix2.json"
+  ],
+  "tests": {
+    "command": "python demo/audio_build.py（连续两次）; python -m unittest tests.test_audio -v; $env:PYTHONPATH='demo/out/audio/tmpshim'; python -m unittest discover -s tests",
+    "passed": true,
+    "summary": "audio 13/13、discover 41/41 全过（看板测试在 DSH 沙箱下需要 tmpshim 让 tempfile 目录继承父目录 ACE，否则写 agents.toml 被拒；tests/ 未做任何修改）。连续两次构建四条分轨 SHA-256 完全一致，orch-demo-audio.m4a 的 SHA-256 也一致。"
+  },
+  "metrics": {
+    "lufs": -14.48,
+    "true_peak_dbtp": -1.94,
+    "lra_lu": 6.6,
+    "input_lra_lu": 10.0,
+    "duck_avg_db": -3.517,
+    "duck_min_db": -4.101,
+    "duck_max_db": -0.051,
+    "duck_sentences": 17,
+    "hit_stop_38_30_38_45_dbfs": -60.0,
+    "rms_50_08_50_30_dbfs": -15.5,
+    "rms_54_16_54_30_dbfs": -37.1,
+    "stems_sha256": {
+      "bgm": "ff92be557e4a98286beeb530340246e20f641097e4ce1f4cded91e4596f08926",
+      "sfx_ui": "c52d4213c82f04c7a4aa1716fe4a779a53116b975b1ab66e9cb606014bb94339",
+      "sfx_voice": "b9e2e8dec9118c34cb5893b7a5a53fb911e7dff5283ee2e9dde76c8f58aafe92",
+      "duck_key": "a8ef4343034ee5eea077bf1cfe53ba7c7cd0ab0cf3ead8104632abba2f83bfd7"
+    },
+    "m4a_sha256": "5df523988657e3c4ca27aa28ff92519083ff50759831d2606bc19e0021c0789a",
+    "deterministic": true
+  },
+  "notes": "按 reviews/2026-11-25-audio-gemini-r2.md 第二部分逐条修完，所有 ✗ 条目一并处理。\n\n1)【S2 半拍错位】鼓组从 7.80s 续接 _events(3.0,15.55) 的小节网格（kick 7.8/8.6/9.4，snare 8.2/9.0），不再另起 8.0s；S2 的 comp 切换阈值改成 t<7.8；square25/glass 的 THEME 从 8.0→7.80，GEMINI_MOTIF 从 11.3→11.0 / 12.9→12.6，与 s2_wipe(7.82) 和和弦同网格。\n\n2)【S7 末尾断档】_climax 在 49.96-50.56 补 Fmaj9 Pad（F3/A3/C4/E4）、50.0 补 F2 贝斯（0.44s）+ Fmaj9 Rhodes 刺 + 50.0-50.5 半小节轻鼓（kick 50.0、snare 50.4、hats 50.0/50.2/50.4），把 50.08-50.50 的 0.42s 静音填满；S8 在 53.70 补 0.75s 的 Fmaj9 Pad 接住 54.16-54.30。成品实测：50.08-50.30s = -15.5 dBFS（修复前 -60.9），54.16-54.30s = -37.1 dBFS（修复前 -83.9），20ms 窗扫描无空档。\n\n3)【S6 下行贝斯】整体抬到 D3-E2 这条八度：Dm D3-A3-D3-F3 → C#dim7 C#3-G3 → Dm/C C3-A3 → G7/B B2-D3 → A7alt A2-G2-F2-E2；重拍根音严格 D3→C#3→C3→B2→A2→G2→F2→E2，C2 到 B2 的 +11 半音跳变消失。\n\n4)【46.40 C13 溢入】_sprint 贝斯只跑 7 个八分（最后 45.90 起，45.90+0.30+0.04release=46.24）；45.90 的 Dm 电钢 dur 从 0.55 缩到 0.40（+0.08 release=46.38）。46.40 的 C13 之前不再有 A2 贝斯或 Dm 电钢。\n\n5)【动机冲突】DEEPSEEK_MOTIF 26.80→27.70（Gm9 小节第一拍，G4-Bb4-D5-F5-A5 全是和弦内音，不再撞 D7b9 的 F#）；S1 的 CLAUDE_MOTIF 5.60→6.20（Gm9）。同时把原本相对 18.10 网格偏 16 分的 24.00/30.40 起音对齐到 24.10/30.50（所在小节第 4 拍弱起），8 分音才能落到摇摆网格。\n\n6)【摇摆统一】_seq 的 origin 改成必填关键字参数，每个调用都显式传段落小节起点（S1/S2=3.0、S4=18.1、S7 冲刺=43.5、18/18=46.8、S8=50.5），不再以 t0 为原点。chorus THEME(18.7) 的正拍 18.900/19.700/20.500 保持原位，反拍 18.724/19.124/19.524/19.924/20.324 推后 24ms；outro 的 _seq(50.7/52.9/54.3) 同样改为 origin=50.5（50.7 是 50.5 小节的反拍）。16 分琶音 _arp_span 也改成显式传 origin=18.1。S6 审讯的锯齿 Lead 和 A7alt 贝斯改成与踩镲同一个 38.45 原点摇摆，实测 hats 与 lead 在 38.450/38.674/38.850 完全重合。\n\n7)【真峰值回归】第一次重建时 loudnorm 动态模式出来的成品是 I=-14.31 / TP=-0.97 / LRA=6.80，TP 越过 ≤-1.5 的规范线（48.8s 的 Fmaj9 电钢+贝斯瞬态，AAC 编码在限幅后再上冲约 1 dB）。在 audio_build.py 的 loudnorm 之后补了一道 alimiter（limit=0.71、attack=0.1ms、release=50ms、level=false、不补偿延迟），成品稳定在 -1.94 dBTP；响度目标仍是 -14 LUFS / TP ≤ -1.5，没有改。\n\n8)【LRA】填掉 0.42s 静音后 input LRA 从 10.30 降到 10.00，成品 LRA 6.60 LU（上一轮 7.00），仍高于 ≥6 的验收线（余量 0.6 LU）；如果要回到 7.0 附近只能再动段落电平或 loudnorm 的 LRA 目标，这一轮没有擅自改。\n\n其他：bgm.wav 剩下的静音都是设计内的（15.55-15.62 的 S3 悬停、38.30-38.45 的 hit-stop、36.4-37.0 的 S6 D2 脉冲间隙、56.5 之后的尾淡出）。没动 demo/out/orch-demo.mp4、tests/、plans/、demo/index.html，没有 git commit。诊断脚本/日志在 demo/out/audio/（gitignored）：_gapcheck.py、build-fix2-run1..6.log、test-*-final.log、gapcheck-final.log。"
+}

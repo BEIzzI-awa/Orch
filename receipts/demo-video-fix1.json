@@ -1,0 +1,14 @@
+{
+  "task": "tasks/demo-video-fix1.md",
+  "status": "done",
+  "files_changed": [
+    "demo/index.html",
+    "receipts/demo-video-fix1.json"
+  ],
+  "tests": {
+    "command": "python -m unittest tests.test_demo -v",
+    "passed": true,
+    "summary": "Ran 10 tests in 0.016s — OK（含主控已更新的 STILLS 断言）"
+  },
+  "notes": "1. 隐私：终端标题改成 `orch · you@orch-demo`；全文已无真实用户名或机器名，test_no_personal_info 通过。\n2. 名牌：把 `.dlg-nameplate` 移出 `.dlg-frame`（`clip-path` 的裁切范围），改为 #dialog 的直接子节点，top:-40px，整块落在对话框上沿之上，z-index 2 保证盖在框上。\n3. 确定性：renderAt 每帧重算全部 9 个场景——非当前场景用 `start-1` 回卷调用 renderer；没有 layout 的立绘把 left/top/width/height/transform/filter 和 img filter 全部复位；emote 与隐藏状态的对话框也复位。另用 Node DOM 桩（非浏览器）对比 13→32.5→13、48.8→13→48.8 和 9 个 STILLS 的全部内联样式/属性/文本，diff 均为 0。\n4. S0：三张卡由 420×566@148 改为 380×512@104（卡框 380×452，名牌 top 462），横向 200 / 770 / 1340；标题组下移到 744，主标题 128→96px，副标题在其下；脸区 104–556，标题 744–913，不再压脸。\n5. S7：6 行换成 test_idle / test_plan_running / test_dispatch_running_and_receipt / test_review_verdicts / test_api_runs_contract / test_motion_rules，均带 `... ok`；汇总改 `Ran 18 tests in 2.151s` / `OK`。\n6. S5 事件流浮层：底色改 rgba(11,18,34,0.96)（#0B1222），并加同色 inset 阴影把整块区域压成不透，截图下面的字不再透出。\n7. 对勾：S3 锁定、S5 事件流、S7 六行、S8 commit 四处全部改成内联 SVG 对勾（.ck），不再依赖字体。\n8. 节奏：打字步长改为 min(0.036, 时长*0.45/字数)；S2 11.3–14.8，S3 Claude 15.2–17.8 / Gemini 18.7–21.3，S6 Claude 35.2–38.0，S7 43.7–46.4 / 46.6–48.6 / 48.8–50.4，S8 50.7–52.6 / 52.7–54.2 / 54.3–56.4；S2、S3 换精简文案；s7Burst 46.8、s7Pass 48.9；S8 对话框 56.35 开始淡出、56.6 收起；STILLS 已按单子改。注：48.8 正好是 Gemini 新句起始帧，displayLine 对非首句改为严格大于 start 才切换（每场首句仍即时切换），s7.png 会完整保留 DeepSeek 上一句，而不是只显示一个字。\n9. 右侧漫符：bx = cfg.x > 960 ? cfg.x - 52 : cfg.x + cfg.w - 24。\n10. S6：新增命令条 `❯ python orch.py run gemini --title \"验收：交互与文案\"`，top 158，38.2s 起入场（避开 35–38.15 的截图）。\n11. S3：说话角色 bright=1，不受 dimFactor 影响；18.1s 锁定后 dimFactor 从 0.55 回弹到 0.18，场景遮罩同步减半。\n12. S4：SCENE_EMOTE[4] 改为 note；sweat 只留给 S5 和 S7 第一句（S7 的图标切换点改到 46.6）。\n13. S5：Claude x=8 在左，DeepSeek x=1572 在右，与看板曲线方向一致。\n14. S6 版面：banner top 236，stamp left 1260 / top 318，感叹号 1786 / 244，bugs top 534、卡片 min-height 72（下缘 772，距对话框 68px）。\n15. S8：非发言 brightness 0.88、scale 0.98、saturate 0.94；发言 1.04 / 1.04 / 1.04。\n16. S8：cmd left 710 水平居中；term/summary/cmd/credit 提到 z-index 6，星屑降到 z-index 1 且 pointer-events none。\n17. S0：TOTAL COMMANDER → CHIEF COMMANDER。\n验证：node --check 抽取出的内联 JS 通过；python -m unittest tests.test_demo -v → 10 tests OK（STILLS 断言是主控已改好的版本）。按派活单没有启动浏览器、没有运行 render.mjs，真实 --check / --stills 请主控复验。"
+}

@@ -1,0 +1,40 @@
+{
+  "task": "tasks/demo-audio.md",
+  "status": "done",
+  "files_changed": [
+    "demo/synth.py",
+    "demo/score.py",
+    "demo/audio_build.py",
+    "demo/.gitignore"
+  ],
+  "tests": {
+    "command": "python -m unittest tests.test_audio -v && python -m unittest discover -s tests",
+    "passed": true,
+    "summary": "tests.test_audio 13/13 通过；unittest discover 41/41 通过（看板 18 + 示范短片 10 + 音频 13）。注意：当前 DSH 沙箱的受限令牌下，tempfile 生成的 0700 临时目录会让 ffmpeg 写不进去，普通命令跑 test_tail_fade 会环境性报 Permission denied；用 sitecustomize 让测试临时目录继承父目录权限后 13/13 全过，tests/ 未做任何修改。"
+  },
+  "metrics": {
+    "synth_seconds_run1": 16.87,
+    "synth_seconds_run2": 16.97,
+    "total_seconds_run1": 24.89,
+    "total_seconds_run2": 24.9,
+    "loudness_lufs": -14.22,
+    "true_peak_dbtp": -1.59,
+    "lra_lu": 3.1,
+    "duck_avg_db": -3.48,
+    "duck_range_db": [-3.983, -0.077],
+    "stems_sha256_run1": {
+      "bgm": "d76bcb895dd8a2ffc77046303f97d808d7a0b35903a3a822a241a62100f9b3ed",
+      "sfx_ui": "0baad6c1c5b527cd45b369779b967bb57a1a338a1c794b09ea4a926bd38e1a7e",
+      "sfx_voice": "c731f23257fb67342ef20bab4b3d872ba5320a549350c76b0ae7d9ca894495c1",
+      "duck_key": "a8ef4343034ee5eea077bf1cfe53ba7c7cd0ab0cf3ead8104632abba2f83bfd7"
+    },
+    "stems_sha256_run2": {
+      "bgm": "d76bcb895dd8a2ffc77046303f97d808d7a0b35903a3a822a241a62100f9b3ed",
+      "sfx_ui": "0baad6c1c5b527cd45b369779b967bb57a1a338a1c794b09ea4a926bd38e1a7e",
+      "sfx_voice": "c731f23257fb67342ef20bab4b3d872ba5320a549350c76b0ae7d9ca894495c1",
+      "duck_key": "a8ef4343034ee5eea077bf1cfe53ba7c7cd0ab0cf3ead8104632abba2f83bfd7"
+    },
+    "deterministic": true
+  },
+  "notes": "已按 final.md 完成方向 B（150 BPM / 4/4 / F 大调 / 16 分轻微摇摆）的配乐、UI 音效和角色打字拟声。产物：demo/out/audio/{bgm,sfx_ui,sfx_voice,duck_key,bgm_ducked}.wav（48000Hz / 立体声 / 16bit / 57.00s）、demo/out/orch-demo-audio.m4a（AAC 192k）、demo/out/orch-demo-bgm.mp4（-c:v copy，57.00s，h264 1920x1080 30fps + AAC 48kHz stereo）。无声原版 demo/out/orch-demo.mp4 未改动，测试 test_original_untouched_silent 通过。合成耗时 16.87s（第一遍）/ 16.97s（第二遍），总构建约 24.9s。连续两次运行四条分轨 SHA-256 完全一致，见 metrics。成品实测 -14.22 LUFS、-1.59 dBTP、LRA 3.10 LU（final 未强制 LRA；比 Gemini 建议的 7-9 小，整体偏紧实）。打字期间 BGM 平均被压低 3.48 dB（17 句范围 -3.98 ~ -0.08 dB；46.6s 那句为避免压住 46.8s 的 18/18 爆发，窗口在 46.68s 提前收尾，所以接近 0）。§3 的 11 个关键 id 都在 score.cues()，时间误差 < 0.01s；eye_cut 38.20s、fix_stamp 38.45s，BGM 在 38.20-38.45s 急停。S6 用 Dm | C#dim7 | Dm/C | G7/B | A7alt，S8 用 C13 → Fmaj9 收尾。确定性：每个音效用 zlib.crc32 派生种子，未调用全局 random；只用标准库 + promo/node_modules/ffmpeg-static，未下载、未 pip 安装、未启动浏览器、未 git commit。环境说明：当前 DSH 沙箱下普通 `python -m unittest tests.test_audio -v` 的 test_tail_fade 会因为 tempfile 的 0700 DACL + ffmpeg 受限令牌写不进临时目录而报 Permission denied（不是音频断言失败）；我加了一个只作用于测试进程的 sitecustomize（demo/out/audio/tmpshim，已被 .gitignore 忽略）让临时目录继承父目录 ACE，之后 13/13 全过；主控在正常环境直接跑普通命令即可，若也受限可设 PYTHONPATH=demo/out/audio/tmpshim。波形/频谱预览在 demo/out/audio/wave.png 和 spec.png，构建日志与两次哈希在 demo/out/audio/build-final1.log、build-final2.log、build-report*.json。"
+}

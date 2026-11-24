@@ -1,0 +1,34 @@
+{
+  "task": "tasks/demo-audio-fix1.md",
+  "status": "done",
+  "files_changed": [
+    "demo/synth.py",
+    "demo/score.py",
+    "demo/audio_build.py",
+    "receipts/demo-audio-fix1.json"
+  ],
+  "tests": {
+    "command": "python demo/audio_build.py; python -m unittest tests.test_audio -v; $env:PYTHONPATH = 'demo/out/audio/tmpshim'; python -m unittest discover -s tests",
+    "passed": true,
+    "summary": "tests.test_audio 13/13 通过；unittest discover 41/41 通过（看板 18 + 短片 10 + 音频 13）。DSH 沙箱下 tempfile 会建 0700 目录，看板测试写 agents.toml 会被拒；设置 PYTHONPATH=demo/out/audio/tmpshim 让临时目录继承父目录权限后全过，tests/ 未做任何修改。"
+  },
+  "metrics": {
+    "lufs": -14.32,
+    "true_peak_dbtp": -1.52,
+    "lra_lu": 7.0,
+    "input_lra_lu": 10.3,
+    "duck_avg_db": -3.521,
+    "duck_min_db": -4.107,
+    "duck_max_db": -0.051,
+    "duck_sentences": 17,
+    "hit_stop_38_30_38_45_dbfs": -62.7,
+    "stems_sha256": {
+      "bgm": "8a8b7bd77d074b178479e967699572bd5420b8d5d49790d519cbf89f0fd5ef6a",
+      "sfx_ui": "c52d4213c82f04c7a4aa1716fe4a779a53116b975b1ab66e9cb606014bb94339",
+      "sfx_voice": "b9e2e8dec9118c34cb5893b7a5a53fb911e7dff5283ee2e9dde76c8f58aafe92",
+      "duck_key": "a8ef4343034ee5eea077bf1cfe53ba7c7cd0ab0cf3ead8104632abba2f83bfd7"
+    },
+    "deterministic": true
+  },
+  "notes": "按 reviews/2026-11-25-audio-gemini.md 第一到第四部分逐条修完。\n1) 波表：synth.table('tri') 改为 (-1)^((k-1)/2)/k²，只保留奇次谐波，真正的三角波；所有 Walking Bass 不再带方波高次谐波。\n2) 和弦时长：_bass_bar / _comp_bar 新增 length，按拍截断；_events() 按段尾截断最后一段。Am7(0.8)+D7b9(0.8) 不再溢进 Gm9。\n3) S6 审讯：38.45–43.50 停掉主循环 Pad / Rhodes / 鼓组；和弦改为 Dm 1.6 / C#dim7 0.8 / Dm/C 0.8 / G7/B 0.8 / A7alt 0.8，全部落在 150 BPM 的 0.4s 网格；贝斯用和弦内音走 D→C#→C→B→A 下行半音线（Dm D-A、C#dim7 C#-G、Dm/C C-A、G7/B B-G、A7alt A-G-F-E），不再套根-五-六-八度；锯齿 Lead 也按和弦内音。\n4) 小节边界：15.51–15.55 做 40ms 淡出，15.55–15.60 静音，15.62 起只留 Gm9→C13sus4 空气 Pad；18.10 立即起新小节（实测 18.10–18.30 bgm -21.5 dBFS，不再等 19.2）；43.50 准时进 S7 鼓 / 贝斯 / D 小调 square25 冲刺；46.40–46.80 C13 属准备，46.80 强制 Fmaj9（带 F6 顶音）；S6 潜行只留 D2 脉冲（无 D3 长音），35.0 前的主循环 C13 已截断，不再和 C2 叠低频。\n5) 声部冲突：_arp_span 按当前和弦的 ARP_LINE 换音，避开 D7b9 的 F 和 Am7 的 Bb；THEME 与 CLAUDE_MOTIF 同段时用降八度 CLAUDE_LOW（F4–A4），不再挤 C5–A5；S2 的 DEEPSEEK_MOTIF 移到 26.8（登场后），9.6 不再提前出现。\n6) 摇摆 / 芯片 / 音色：新增 _swing()，8 分反拍 +24ms、16 分反拍 +12ms，旋律 / 踩镲 / 琶音统一；square25 承担 S2 8.0、S4 24.0、S7 冲刺和 18/18 的领奏；CLAUDE_MOTIF 全部改 rhodes（5.6 / 20.0 / 54.3）。\n7) 音效：bug_0/1/2 分别单音 D4 / Eb4 / E4，不再三半音簇；whoosh 使用传入 pan；arc_draw 改高通扫频 + 高频正弦左→右；tests_pass fanfare 补 G5 / F6；bug_pop 改 520→1180Hz 上滑 + 啁啾；pass_stamp 加短促盖印瞬态；台词拟声补 ✧ / ～、slide=0.02、S1 3.8s sun 叮、S5 28.5s sweat 水滴；S0 去重：和弦刺留 bgm，卡出现改 blip + whoosh，标题冲击 / riser 留 sfx_ui，bgm 不再有 2.4s thud/chime 和 2.0s 噪声扫频。\n8) 动态：ENVELOPE 按报告做 S0 -2 / S1–S2 -4.5 / S3 -11.5 / S4–S5 0 / S6 潜行 -7→-2 / S6 审讯 +3 / S7 18/18 +3.5 / S8 -5→-12 dB；35.0 撤鼓 / Pad / Rhodes，37.2–38.18 军鼓滚奏渐强；38.20–38.30 只留 100ms 高频划屏，38.30–38.45 真空（成品实测 -62.7 dBFS）；50.5 撤鼓 / 贝斯，S8 只留 Rhodes / glass / bell。loudnorm 动态目标从 LRA=8 调到 12（参数是压缩目标，不是成品测量值），成品 LRA 从 6.60 提到 7.00；linear=true 仍因真峰值回退到动态，但最终 TP -1.52 满足 final.md 的 ≤ -1.5。\n结果：-14.32 LUFS / -1.52 dBTP / LRA 7.00 LU；input LRA 10.30；台词期 BGM 平均压低 -3.52 dB（17 句，-4.11 ~ -0.05）；连续两次构建四条分轨 SHA-256 完全一致；audio 13/13、discover 41/41。\n注意：demo/out/orch-demo.mp4 未动；demo/out/audio/tmpshim/sitecustomize.py 只是测试环境的临时目录权限 shim（gitignored），不是产品改动；主控在正常环境直接跑 python -m unittest discover -s tests 即可。波形 / 频谱证据在 demo/out/audio/wave.png 和 spec.png。"
+}

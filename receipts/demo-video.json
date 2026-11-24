@@ -1,0 +1,16 @@
+{
+  "task": "tasks/demo-video.md",
+  "status": "partial",
+  "files_changed": [
+    "demo/index.html",
+    "demo/render.mjs",
+    "demo/.gitignore",
+    "receipts/demo-video.json"
+  ],
+  "tests": {
+    "command": "python -m unittest tests.test_demo -v",
+    "passed": false,
+    "summary": "Ran 9 tests: 8 passed, 1 failed. Only test_assets_untouched fails because the three JPGs are actually 1298x1817 while tests/test_demo.py expects 1298x1838. node --check passed for demo/render.mjs and for the JS extracted from demo/index.html."
+  },
+  "notes": "交付物已完成（index.html / render.mjs / .gitignore）。三处现场说明：\n\n1) 立绘尺寸对不上：三张 JPG 实际是 1298x1817（JPEG SOF 与 System.Drawing 双重确认），但 tasks/demo-video.md、plans 和 tests/test_demo.py 都写 1298x1838，所以 test_assets_untouched 失败。派活单禁止改 assets/tests，我没有动它们。请二选一：把测试期望改成 1817，或把三张原图重新导出为 1838。这是当前唯一的产品侧失败。\n\n2) 全量用例在本沙箱被 Windows 文件权限挡住：python -m unittest discover -s tests 会在 tests/test_dashboard.py 的 tempfile.mkdtemp() 目录上报 13 个 PermissionError（写 agents.toml 时被拒）。原因是 mkdtemp 建出的目录 ACL 不再继承沙箱写权限（workspace 里原有的 modetest-0o700 也像同一现象）。我用等价的、可写的临时目录跑了同一套用例：27 tests，18 个看板用例全部通过，只剩上面的 asset 失败。demo 没有 import orch，看板代码未被改动。\n\n3) 按派活单没有启动浏览器、没有跑 node render.mjs，所以没有真实截图/视频。node --check demo/render.mjs 通过；抽取的内联 JS 也通过。依赖回退到 ../promo/node_modules 的 createRequire 解析已实测（puppeteer-core 的 launch 与 ffmpeg-static 都能取到）。请主控在本机跑 --check、--stills、整片。\n\n设计与文案备注：\n- S4 命令按 final §7 使用 python orch.py dispatch tasks/dashboard-redesign.md（去掉 --bg），左侧小字相应改成「回执写 receipts/ · 完成后回报指挥台」。\n- 画面 STEP 用 02/07…06/07，与顶栏 7 步一致；Gemini 原文是 x/6，这里按新增 S0 后的 7 步统一。\n- S6 底部加了红色斜纹警条；S8 的三步口诀 / init / 署名放在立绘下方，靠近画面底部。\n- --check 的报告字段：errors、images、viewport、stills[{overflows,outOfFrame}]、characters、determinism。\n- 其余台词逐字按 Gemini 方案并套用 final §7 的修正（S2/S3/S5/S6/S7/S8），没有自行改写。"
+}
