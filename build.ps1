@@ -250,6 +250,11 @@ print(' '.join(package for package, module in dependencies.items() if find_spec(
     if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
         throw "ISCC 没有生成 $installer"
     }
+    # 同上：安装包和 zip 也在项目目录里生成，会继承 Low 完整性级别，本机直接运行安装包会写不了 %TEMP%
+    foreach ($artifact in @($installer, $portableZip)) {
+        & icacls $artifact /setintegritylevel M /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "重设 $artifact 的完整性级别失败" }
+    }
     Write-Host "已生成 $installer"
 } catch {
     Write-Error $_ -ErrorAction Continue
