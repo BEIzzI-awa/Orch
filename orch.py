@@ -1365,6 +1365,21 @@ def spawn_bg(ctx: Ctx, rid: str):
         errlog.close()
 
 
+def notify_activity(port: int, root: Path) -> bool:
+    """告诉已经在跑的看板：这个项目刚开始了一个任务（看板会切过去）。成功返回 True。"""
+    import urllib.request
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/projects/activity",
+        data=json.dumps({"path": str(root)}).encode("utf-8"), method="POST",
+        headers={"X-Orch": "1", "X-Orch-Client": "cli", "Content-Type": "application/json"})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=1.5) as res:
+            return bool(json.loads(res.read() or b"{}").get("ok"))
+    except Exception:
+        return False
+
+
 def ensure_dashboard(ctx: Ctx) -> str | None:
     """看板没在跑就在后台拉起来（脱离当前终端，终端关了也不停）。返回看板地址。"""
     if not ctx.setting("auto_dashboard", True) or os.environ.get("ORCH_NO_DASHBOARD"):
@@ -1373,7 +1388,8 @@ def ensure_dashboard(ctx: Ctx) -> str | None:
     url = f"http://127.0.0.1:{port}"
     runtime = probe_orch(port)
     if runtime is not None:
-        AppState().touch_project(ctx.root)
+        if not notify_activity(port, ctx.root):
+            AppState().touch_project(ctx.root)
         return runtime.get("url", url)
     args = self_argv("--root", str(ctx.root), "dashboard", "--no-open")
     ctx.orch.mkdir(parents=True, exist_ok=True)
@@ -2061,6 +2077,48 @@ class DashboardState:
         self.hooks: dict = {}
         self._clients: dict[str, float] = {}
         self._lock = threading.RLock()
+        self.last_switch: dict | None = None   # 最近一次「别的项目开始任务 → 自动切过去」
+
+    def follow_activity(self, path) -> dict:
+        """别的项目开始了任务：切过去，并记下从哪切来的，页面据此提示「切回」。"""
+        root = Path(path).resolve()
+        if not (root / "agents.toml").is_file():
+            return {"ok": False, "error": "not_found"}
+        prev = self.ctx
+        if prev is not None and project_id(prev.root) == project_id(root):
+            self.app.touch_project(root)
+            return {"ok": True, "switched": False}
+        if self.app.data.get("follow_activity") is False:  # 用户关掉了自动跟随
+            self.app.touch_project(root)
+            return {"ok": True, "switched": False}
+        res = self.switch(root)
+        if not res.get("ok"):
+            return res
+        with self._lock:
+            self.last_switch = {
+                "id": uuid.uuid4().hex[:8], "at": now_iso(),
+                "to": {"id": project_id(root), "name": root.name, "path": str(root)},
+                "from": ({"id": project_id(prev.root), "name": prev.root.name, "path": str(prev.root)}
+                         if prev is not None else None)}
+        return {"ok": True, "switched": True}
+
+    def all_runs(self, current: "Ctx", limit: int = 100) -> list[dict]:
+        """当前项目 + 最近项目里的任务记录，每条标上 project / project_id（角色状态跨项目汇总用）。"""
+        seen, out = set(), []
+        roots = [current.root] + [Path(x["path"]) for x in self.app.recent() if x.get("valid")]
+        for root in roots:
+            pid = project_id(root)
+            if pid in seen:
+                continue
+            seen.add(pid)
+            try:
+                runs = current.list_runs(limit) if pid == project_id(current.root) else Ctx(root).list_runs(limit)
+            except Exception:
+                continue
+            for r in runs:
+                out.append({**r, "project": root.name, "project_id": pid})
+        out.sort(key=lambda r: r.get("created", ""), reverse=True)
+        return out
 
     def switch(self, path) -> dict:
         ctx = Ctx(Path(path))
@@ -2192,10 +2250,18 @@ def make_handler(state_or_ctx):
                 runs = ctx.list_runs(200)
                 now = dt.datetime.now().astimezone()
                 wf = compute_workflow(configured, runs, cfg.get("settings", {}), now)
+                every = state.all_runs(ctx)
+                chars = character_states(every, now)
+                cur_id, by_id = project_id(ctx.root), {r["id"]: r for r in every}
+                for info in chars.values():
+                    run = by_id.get(info.get("run_id"))
+                    info["project"] = run["project"] if run else None
+                    if run and run["project_id"] != cur_id:
+                        info["detail"] = " · ".join(x for x in (info.get("detail"), run["project"]) if x)
                 return self._json({"project": ctx.root.name, "agents": agents,
                                    "runs": runs, "now": now.isoformat(timespec="seconds"), "workflow": wf,
-                                   "characters": character_states(runs, now),
-                                   "project_id": project_id(ctx.root), "project_path": str(ctx.root)})
+                                   "characters": chars, "last_switch": state.last_switch,
+                                   "project_id": cur_id, "project_path": str(ctx.root)})
             if u.path == "/api/log":
                 rid = q.get("id", [""])[0]
                 try:
@@ -2305,6 +2371,14 @@ def make_handler(state_or_ctx):
                 if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{10}", key):
                     state.app.remove_project(key)
                 return self._json({"ok": True})
+            if u.path == "/api/projects/activity":
+                path = data.get("path")
+                if not isinstance(path, str) or not path:
+                    return self._json({"ok": False, "error": "请提供项目目录"}, 400)
+                try:
+                    return self._json(state.follow_activity(path))
+                except (OSError, RuntimeError, ValueError):
+                    return self._json({"ok": False, "error": "not_found"})
             if u.path == "/api/projects/pin":
                 if isinstance(data.get("pinned"), bool):
                     state.app._pin_project(data.get("id"), data["pinned"])

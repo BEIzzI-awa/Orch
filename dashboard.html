@@ -923,6 +923,7 @@ let desktopUI = false, clientId = "", booting = false, pollBusy = false, pollAga
 let projectsLoaded = 0, doctorDismissed = false, portNoticeShown = false, portNoticeUntil = 0, doctorAt = 0;
 let paletteOpen = false, paletteSel = 0, paletteRows = [];
 let followTimer = 0, followPrevId = null, toastTimer = 0, popTimer = 0, suppressFollowOnce = false;
+let lastSwitchId;  // undefined = 还没轮询过（首次加载时已有的切换记录不提示）
 let stateSig = "";
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -2085,8 +2086,31 @@ function ensureView() {
   hideWelcome();
   hideState();
 }
+function showActivitySwitch(ls) {
+  const to = (ls.to && ls.to.name) || "";
+  const from = ls.from;
+  $("follow-text").textContent = "「" + to + "」开始了新任务，已切换过去";
+  const btn = $("follow-lock");
+  btn.hidden = !from;
+  if (from) {
+    btn.textContent = "切回 " + from.name;
+    btn.onclick = async () => {
+      $("follow-toast").classList.remove("show");
+      await req("/api/projects/switch", {method: "POST", body: {path: from.path}});
+      suppressFollowOnce = true;
+      poll(true);
+    };
+  }
+  $("follow-toast").classList.add("show");
+  clearTimeout(followTimer);
+  followTimer = setTimeout(() => $("follow-toast").classList.remove("show"), 6000);
+}
 function showFollow(prevId, newName) {
   followPrevId = prevId;
+  const btn = $("follow-lock");
+  btn.hidden = false;
+  btn.textContent = "锁定原项目";
+  btn.onclick = () => lockTo(followPrevId);
   $("follow-text").textContent = "已随桌面切换至「" + (newName || "") + "」";
   $("follow-toast").classList.add("show");
   clearTimeout(followTimer);
@@ -3216,8 +3240,18 @@ async function poll(refresh = false) {
   hideState();
   hideWelcome();
   apply(data);
+  // 别的项目开始了任务，看板自动切了过去：提示一下，并给「切回」按钮
+  const ls = data.last_switch;
+  let activitySwitched = false;
+  if (ls && ls.id !== lastSwitchId) {
+    const firstPoll = lastSwitchId === undefined;
+    lastSwitchId = ls.id;
+    if (!firstPoll && !lockedId) { showActivitySwitch(ls); activitySwitched = true; }
+  } else if (!ls && lastSwitchId === undefined) {
+    lastSwitchId = null;
+  }
   if (!desktopUI && !lockedId && prevId && data.project_id && prevId !== data.project_id) {
-    if (!suppressFollowOnce) showFollow(prevId, data.project);
+    if (!suppressFollowOnce && !activitySwitched) showFollow(prevId, data.project);
     suppressFollowOnce = false;
   }
   if (runtime && runtime.active_project && data.project_id === runtime.active_project.id) {
