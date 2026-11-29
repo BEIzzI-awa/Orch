@@ -1,0 +1,10 @@
+Generate ONE image with your image generation tool. Do not write any code and do not edit any files; just generate the image.
+
+The four attached images are character turnaround reference sheets. Draw all four girls together as cute chibi (super-deformed, about 2.5 heads tall) characters in one tall vertical group picture, in a crisp modern Japanese cel-shaded anime style, keeping each girl's hair, colors, accessories and outfit faithful to her reference sheet:
+1) the orange-haired girl in the cream-and-black floral dress (sheet 1), holding up a slim black-and-gold conductor's baton like a conductor, at the top center, the leader of the group;
+2) the white-haired dragon girl with horns, bat-like wings and a dragon tail in a white gown (sheet 2), calm and elegant, middle right;
+3) the blue-to-purple haired catgirl with heterochromia and star ornaments (sheet 3), playful, making a V-sign, middle left;
+4) the navy-haired whale-girl maid with whale-fin ears and a whale tail (sheet 4), holding a small tray with a teacup, bottom center, smiling.
+They are stacked playfully from top to bottom so the composition is tall and narrow, like a vertical banner.
+Background: deep midnight blue-indigo gradient (#0D0F14 at the bottom to #1C2240 at the top) with a few soft glowing gold music-note and star sparkles; no text, no letters, no watermark, no frame.
+Image: vertical 2:3 portrait (1024x1536). Keep all four characters fully inside the canvas with some margin.

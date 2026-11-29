@@ -1,5 +1,4 @@
 ﻿$ErrorActionPreference = 'Stop'
-$version = '0.3.0'
 $utf8 = [Text.UTF8Encoding]::new($false)
 
 function Get-OrchPython {
@@ -7,7 +6,7 @@ function Get-OrchPython {
         return (Get-Command -Name $env:ORCH_PYTHON -CommandType Application).Source
     }
 
-    $defaultPython = 'C:\Users\zhang\AppData\Local\Programs\Python\Python313\python.exe'
+    $defaultPython = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
     $launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue
     if ($launcher) {
         try {
@@ -37,13 +36,23 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     }
 }
 
-function Invoke-SmokeTest([string]$Bundle) {
+function Invoke-SmokeTest([string]$Bundle, [string]$Version) {
     $cli = Join-Path $Bundle 'orch.exe'
     $desktop = Join-Path $Bundle 'orch-desk.exe'
     foreach ($file in @($cli, $desktop, (Join-Path $Bundle '_internal\dashboard.html'))) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
             throw "打包产物缺少 $file"
         }
+    }
+    foreach ($exe in @($cli, $desktop)) {
+        $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+        if ($metadata.ProductName -cne 'Orch' -or $metadata.FileVersion -cne $Version) {
+            throw "Windows 文件版本应为 Orch $Version，发现 $($metadata.ProductName) $($metadata.FileVersion)：$exe"
+        }
+    }
+    $bundledVersion = (Get-Content -LiteralPath (Join-Path $Bundle '_internal\VERSION') -Raw -Encoding UTF8).Trim()
+    if ($bundledVersion -cne $Version) {
+        throw "包内 VERSION 为 $bundledVersion，应为 $Version。"
     }
     # 四位角色 × 四种状态的立绘
     foreach ($character in @('claude', 'gemini', 'chatgpt', 'deepseek')) {
@@ -71,7 +80,7 @@ function Invoke-SmokeTest([string]$Bundle) {
 
         $reportedVersion = (Invoke-Checked $cli @('--version')) -join [Environment]::NewLine
         if ($reportedVersion -cne "orch $version") {
-            throw "版本输出异常：$reportedVersion"
+            throw "版本输出应为 orch $Version，发现 $reportedVersion。"
         }
         Write-Host "通过  orch.exe --version ($reportedVersion)"
 
@@ -82,12 +91,21 @@ function Invoke-SmokeTest([string]$Bundle) {
         }
         Write-Host '通过  orch.exe init 和 CLAUDE.md'
 
+        $tomlPath = Join-Path $smokeDir 'agents.toml'
+        $toml = Get-Content -LiteralPath $tomlPath -Raw -Encoding UTF8
+        foreach ($marker in @('gpt-6.2-sol', '--full-auto')) {
+            if ($toml.Contains($marker)) {
+                throw "打包版 init 生成的 agents.toml 含有 $marker。请修复 release-core 的默认配置。"
+            }
+        }
+        Write-Host '通过  init 生成的 agents.toml 未预设模型或 --full-auto'
+
         $agentConfig = @'
 [agents.echoer]
 cmd = ["cmd", "/c", "echo ok"]
 '@
         $newline = [Environment]::NewLine
-        [IO.File]::AppendAllText((Join-Path $smokeDir 'agents.toml'), "$newline$agentConfig$newline", $utf8)
+        [IO.File]::AppendAllText($tomlPath, "$newline$agentConfig$newline", $utf8)
         $runOutput = (Invoke-Checked $cli @('--root', $smokeDir, 'run', 'echoer', '--bg', 'x')) -join $newline
         Write-Host $runOutput
         if ($runOutput -notmatch '\bid=([0-9]{4}-[0-9]{6}-[0-9a-f]{3})\b') {
@@ -101,7 +119,7 @@ cmd = ["cmd", "/c", "echo ok"]
         }
         Write-Host "通过  后台任务 $runId、wait 和日志"
 
-        $process = Start-Process -FilePath $desktop -WorkingDirectory $smokeDir -Wait -PassThru -ArgumentList @(
+        $process = Start-Process -FilePath $desktop -WorkingDirectory $smokeDir -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
             '--smoke', '--root', ('"{0}"' -f $smokeDir)
         )
         try {
@@ -166,6 +184,22 @@ function Find-Iscc {
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    foreach ($inputFile in @('VERSION', 'templates/demo-project/agents.toml',
+                             'templates/demo-project/README.md', 'templates/demo-project/tasks/hello-orch.md')) {
+        if (-not (Test-Path -LiteralPath $inputFile -PathType Leaf)) {
+            throw "缺少 release-core 交付文件 $inputFile。请先完成 release-core。"
+        }
+    }
+    $version = (Get-Content -LiteralPath 'VERSION' -Raw -Encoding UTF8).Trim()
+    if ($version -notmatch '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$' -or
+        ($version.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
+        throw 'VERSION 应为 major.minor.patch，三段分别使用 0 至 65535 的整数。'
+    }
+    $iscc = Find-Iscc
+    if (-not $iscc) {
+        throw '找不到 Inno Setup 的 ISCC.exe。请检查 PATH 或本机 Inno Setup 6 安装位置。'
+    }
+
     $python = Get-OrchPython
     Write-Host "使用 Python $python"
     $checkPython = @'
@@ -196,7 +230,8 @@ print(' '.join(package for package, module in dependencies.items() if find_spec(
     # 启动后只能写 Low 标记的目录（%TEMP%、项目外都写不了）。把产物重设为 Medium。
     & icacls $bundle /setintegritylevel '(OI)(CI)M' /T /C /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "重设 $bundle 的完整性级别失败" }
-    Invoke-SmokeTest $bundle
+    Invoke-SmokeTest $bundle $version
+    Invoke-Checked $python @('build/check_privacy.py', $bundle)
 
     $portableZip = Join-Path $dist "Orch-Portable-$version-win64.zip"
     $pendingZip = "$portableZip.$([Guid]::NewGuid().ToString('N')).tmp"
@@ -210,17 +245,12 @@ print(' '.join(package for package, module in dependencies.items() if find_spec(
     }
     Write-Host "已生成 $portableZip"
 
-    $iscc = Find-Iscc
-    if ($iscc) {
-        Invoke-Checked $iscc @('build/installer.iss')
-        $installer = Join-Path $dist "Orch-Setup-$version-win64.exe"
-        if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
-            throw "ISCC 没有生成 $installer"
-        }
-        Write-Host "已生成 $installer"
-    } else {
-        Write-Host '没装 Inno Setup，跳过安装包'
+    Invoke-Checked $iscc @("/DAppVersion=$version", 'build/installer.iss')
+    $installer = Join-Path $dist "Orch-Setup-$version-win64.exe"
+    if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+        throw "ISCC 没有生成 $installer"
     }
+    Write-Host "已生成 $installer"
 } catch {
     Write-Error $_ -ErrorAction Continue
     exit 1

@@ -31,6 +31,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -46,7 +47,18 @@ if sys.version_info < (3, 11):
     sys.exit("orch 需要 Python 3.11 以上 (｡•́︿•̀｡)  当前版本: " + sys.version.split()[0])
 import tomllib  # noqa: E402
 
-APP_VERSION = "0.3.0"
+
+def resource_path(name: str) -> Path:
+    """随程序一起分发的文件：源码运行时在 orch.py 旁边，打包后在 PyInstaller 的资源目录里。"""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / name
+
+
+try:
+    APP_VERSION = resource_path("VERSION").read_text(encoding="utf-8").strip() or "0.4.0"
+except (OSError, UnicodeError):
+    APP_VERSION = "0.4.0"
+
 IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
@@ -58,6 +70,7 @@ ARCHIVE_BATCH = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{3}")
 CHARACTER_ASSET = re.compile(
     r"/assets/characters/(claude|chatgpt|gemini|deepseek)/(idle|working|done|failed)\.(webp|png)"
 )
+BRAND_ASSET = re.compile(r"/assets/brand/((?:icon-(?:16|32|64|256)|tray-base)\.png|orch\.ico)")
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -81,57 +94,66 @@ DEFAULT_AGENTS_TOML = """\
 [settings]
 dashboard_port = 8765
 max_review_rounds = 2      # 每个分支最多自动审查几轮
-default_dispatch_to = "deepseek"
+default_dispatch_to = "codex"   # 分道里没配 default 时才用它
 default_plan_agent = "gemini"
 default_review_agent = "claude-review"
 commander = "claude"
-skills_index = "skills/README.md"   # 共享设计 skills 入口；plan/dispatch/run 会自动提醒 agent 去读
+quota_cooldown_minutes = 60   # 非 Codex 的 agent 报额度错误后，多久内不再派给它
+quota_threshold = 100         # Codex 5 小时 / 每周额度用到这个百分比就先不派给它
+auto_dashboard = true        # 调用 agent 时看板没开就自动在后台拉起来
+skills_index = "{builtin_skills}"   # 随 orch 分发的 skills 索引
 
-# 分道：派活单里写「类型：后端/前端」（或 dispatch --lane），按顺序挑第一个额度够的，
-# 运行中额度用完自动交给下一个。没写类型的走 default_dispatch_to。
+# 分道：派活单里写「类型：复杂 / 简单 / 调研」（或 dispatch --lane），按顺序挑第一个已安装且额度够的；
+# 运行中额度用完，orch 会把同一张派活单自动交给下一个。没写类型的走 default 这条道。
+# 特殊写法："@commander" = 交还主控 Claude 在自己的会话里做；"gemini+deepseek" = 两人并行各做一份。
 [settings.lanes]
-backend = ["codex", "deepseek"]
-frontend = ["deepseek"]
+# 平时优先 ChatGPT (Codex)。它未安装或额度不够时走下一项。
+complex = ["codex", "@commander"]          # 大方向决定、复杂逻辑 → 主控 Claude
+simple = ["codex", "deepseek"]             # 重复性、逻辑简单的代码 → DeepSeek
+research = ["codex", "gemini+deepseek"]    # 上网查询调研 → Gemini 和 DeepSeek 并行
+backend = ["codex", "@commander"]          # 旧写法「后端 / 前端」按复杂处理
+frontend = ["codex", "@commander"]
+default = ["codex", "@commander"]          # 派活单没写类型时按复杂处理
 
 [agents.claude]
 label = "Claude"
-role = "主控（也可以被单独调用）"
+role = "总指挥：大框架 · 审美设计 · 验收"
 color = "#E07A55"
 cmd = ["claude", "-p"]
 
 [agents.gemini]
 label = "Gemini (Antigravity)"
-role = "独立出方案 / 审交互和文案"
-color = "#6E9BFF"
+role = "副指挥：设计灵感 · 文案润色 · 并列方案 · 验收"
+color = "#9B7BFF"
 # Gemini CLI 已不支持用 Google 账号登录，改用 Antigravity CLI (agy) 的 headless 模式。
 # agy 从参数读任务，所以用 {prompt_file}：orch 会换成任务文件路径，让它自己去读。
 cmd = ["agy", "-p", "Read the file {prompt_file} and carry out the task described in it."]
 
 [agents.deepseek]
 label = "DeepSeek"
-role = "写成块的后端"
-color = "#3FC8B4"
-# 通过 Codex CLI 调用 DeepSeek（先按 README 用 DeepSeek 官方脚本配置 Codex）。
-# "-" 表示从 stdin 读任务；--full-auto 允许它在项目目录内改文件、跑命令。
-cmd = ["codex", "exec", "--full-auto", "-m", "deepseek-v4-pro", "-"]
-# 如果改用 DeepSeek Harness (dsh)，换成下面这行（{prompt_file} 会被换成任务文件路径）：
-# cmd = ["dsh", "--profile", "headless", "--patch", "dsh-headless.patch.yml", "Read the file {prompt_file} and carry out the task described in it."]
+role = "后备：调研 + 简单重复代码（Codex 额度不够时）"
+color = "#3E6FDB"
+# 通过 DeepSeek Harness (dsh) 的 headless 模式调用：做完一个任务就退出。
+# {prompt_file} 会被换成任务文件路径，让 dsh 自己去读。模型在 dsh 自己的配置里选。
+# {builtin_dsh_patch} 会换成随 orch 分发的 DeepSeek 配置补丁路径。
+cmd = ["dsh", "--profile", "headless", "--patch", "{builtin_dsh_patch}", "Read the file {prompt_file} and carry out the task described in it."]
 
 [agents.codex]
 label = "ChatGPT (Codex)"
-role = "执行：后端优先（ChatGPT 账号额度）"
-color = "#C792EA"
-# 先 codex login 用 ChatGPT 账号登录。"-" 表示从 stdin 读任务。
-cmd = ["codex", "exec", "-m", "gpt-6.2-sol", "-c", "model_provider=\\"openai\\"",
-       "-c", "model_reasoning_effort=\\"high\\"", "-s", "workspace-write", "--color", "never", "-"]
-quota_probe = "codex"   # 派活前读 ~/.codex/sessions 里的额度快照
+role = "执行：所有派活优先（用 ChatGPT 账号额度）"
+color = "#C9C3F0"
+# 运行 codex login 登录。"-" 表示从 stdin 读任务。
+# 默认使用 Codex CLI 的模型。需要指定时，在 exec 后加 "-m", "<模型名>"。
+cmd = ["codex", "exec", "-s", "workspace-write", "--color", "never", "-"]
+quota_probe = "codex"   # 派活前读 ~/.codex/sessions 里最近的额度快照，用完了就直接跳到下一个
 
 [agents.claude-review]
 label = "Claude Review"
 role = "审查 PR（只读）"
 color = "#C9694A"
-# 用比总指挥低一档的模型审查，省额度。diff 从 stdin 传入；只给只读工具。
-cmd = ["claude", "-p", "--model", "claude-opus-5", "--effort", "medium",
+# 使用 Claude CLI 默认模型。diff 从 stdin 传入。
+# 只给 Read/Grep/Glob（只读），不加载 MCP 和 skills 列表，effort 用 medium，不存会话。
+cmd = ["claude", "-p", "--effort", "medium",
        "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands",
        "--no-session-persistence"]
 """
@@ -139,7 +161,12 @@ cmd = ["claude", "-p", "--model", "claude-opus-5", "--effort", "medium",
 TASK_TEMPLATE = """\
 # 派活单：<标题>
 
-类型：后端   <!-- 后端 / 前端 -->
+类型：复杂   <!-- 可选复杂、简单或调研。优先派给 Codex。Codex 未安装或额度不够时，复杂交还主控，简单交给 DeepSeek，调研由 Gemini 和 DeepSeek 并行。 -->
+
+<!-- 写派活单时省 token 的规矩（写完可删掉这段注释）：
+     - 一张派活单只交一件成块的东西（例如一章、一个模块），不要串好几件。
+     - 要参考的范例只贴关键片段或写成要点，不要让它整读长文件。
+     - 验证合成一条命令，写在「验收标准」里，让它最后跑一次。 -->
 
 ## 背景
 （为什么要做，1~3 句话）
@@ -152,8 +179,12 @@ TASK_TEMPLATE = """\
 函数签名 / API 路径 / 请求和返回的数据结构
 ```
 
+## 设计规范
+- 填写 `{builtin_skills}` 索引中用到的 skill，例如 `design-ui`。纯后端任务写「不涉及」。
+- 偏离规范的地方要在回执 notes 里写理由
+
 ## 不要做
-- 不要改前端代码（前端由主控负责）
+- 只改这张单需要的文件；和别的单并行时不要碰对方的文件
 -
 
 ## 验收标准
@@ -171,7 +202,8 @@ CLAUDE_SECTION = """\
 分工：
 - **Claude（总指挥）**：搭大框架，负责审美和设计，定接口和验收标准，最后验收。
 - **Gemini（副指挥）**：提供设计灵感、润色文案，独立出一份并列方案；参与验收。
-- **DeepSeek（执行）**：干成块的活，**前端也归它**。
+- **ChatGPT / Codex（执行·优先）**：用 Codex CLI 的默认模型和已登录账号，所有派活优先给它。
+- **Codex 未安装或额度不够时的分工**：Claude 负责大方向决定和复杂逻辑的编程（自己做，不派活）；Gemini 和 DeepSeek 负责上网查询调研（并行各做一份）；DeepSeek 负责重复性、逻辑简单的代码。
 - **用户（裁定）**：在 Claude 和 Gemini 的两份方案里拍板。
 
 其他 agent 都通过 `python orch.py ...` 调用（在项目根目录执行）。
@@ -184,20 +216,25 @@ CLAUDE_SECTION = """\
 3. 把两份整理成 `plans/<日期>-options.md`：方案 A（Claude）和方案 B（Gemini）并排对比，
    列出关键差异和各自的取舍，可以附 Claude 的推荐。然后**停下来，等用户裁定**（不要自己合并）。
 4. 裁定后，Claude 写定设计规范、接口和验收标准（能自动化的先写成会失败的测试），
-   照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`。
-5. `python orch.py dispatch tasks/<名字>.md --bg`，再 `python orch.py wait <id>`。派活单写 `类型：后端` 的优先给 Codex，
-   额度用完自动交给 DeepSeek 接着做（`wait` 会跟过去）；`类型：前端` 给 DeepSeek。
+   照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`，开头写明 `类型：复杂`、`类型：简单` 或 `类型：调研`。
+5. `python orch.py dispatch tasks/<名字>.md` 默认在后台派活，再用 `python orch.py wait <id>` 等结果。按 `agents.toml` 的 `[settings.lanes]` 分道：
+   三种类型都是 Codex 优先；Codex 未安装或额度用完（派活前探测到，或运行中报额度错误）时：简单 → 自动交给 DeepSeek；调研 → 自动交给 Gemini 和 DeepSeek 并行（结果在 `research/<单名>-<agent>.md`，回执 `receipts/<单名>.<agent>.json`，由 Claude 对照合并）；复杂 → `dispatch` 退出码 4 / `wait` 显示「交还主控」，**Claude 直接在自己的会话里做**。`wait` 会跟到接手的任务。
+   前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。
 6. 验收（两人一起）：
    - Claude：读 `receipts/<名字>.json` 和 `git diff`，跑测试，截图看视觉效果。
    - Gemini：`python orch.py run gemini -f <验收说明> --out reviews/<日期>-<名字>-gemini.md --title "验收：交互和文案"`。
-   - 有问题就补充派活单，重新 dispatch 给 DeepSeek。
-7. 通过后开 PR，运行 `python orch.py review` 做代码审查（默认由 Claude Opus 5 只读审查，每个分支最多 2 轮），处理意见后合并。
+   - 有问题就补充派活单，重新 dispatch（照样按类型分道）。
+7. 通过后开 PR，运行 `python orch.py review` 做代码审查（默认由 Claude 只读审查，每个分支最多 2 轮），处理意见后合并。
+
+### 共享设计规范
+- `agents.toml` 的 `skills_index` 默认用 `{builtin_skills}` 指向随 orch 分发的 skills 索引。plan/dispatch/run 会在任务末尾附上入口路径（`run --no-skills` 可关）。
+- 做界面、视觉、动效、视频、图表或文案前，先读索引里的 `design` 入口。Claude 写方案与派活单时注明用到的 skill，验收时对照设计检查清单。
 
 ### 规则
-- 长任务一律加 `--bg`，然后用 `wait`（单次最多等 9 分钟，没结束就再 wait 一次）。
-- DeepSeek 不可用（`orch doctor` 报 ✗）时，先告诉用户，经同意才改派给别人。
+- plan/run/review 的长任务加 `--bg`，然后用 `wait`（单次默认等 9 分钟）。
+- 手动改派前先告诉用户。分道会自动跳过未安装的 CLI，并在额度用完时按配置交接。
 - 不要把 API key、密码写进派活单、方案或 prompt。
-- 省 DeepSeek token：一张派活单只交一件成块的东西（如一章），别串好几件；同一批并发不超过 3 个；范例给片段或要点，别让它整读长文件。orch 已自动附加省 token 规矩，并用 `dsh-headless.patch.yml` 提早压缩上下文。
+- 省 DeepSeek token：一张派活单只交一件成块的东西（如一章），别串好几件；同一批并发不超过 3 个；范例给片段或要点，别让它整读长文件。orch 已自动附加省 token 规矩。
 - `python orch.py status` 看所有任务；`python orch.py logs <id>` 看某个 agent 的完整输出。
 <!-- orch:end -->
 """
@@ -245,9 +282,9 @@ SKILLS_NOTE = """\
 
 ---
 ## 共享 skills 库（由 orch 自动附加）
-本机有一套三方共用的 skills，入口是 `<<INDEX>>`（里面列出了所有 skill 和各自的用途）。
+共享 skills 的入口是 `<<INDEX>>`，里面列出了可用的 skill 和用途。
 - 涉及界面、视觉、动效、视频、图表或面向用户的文案：先读其中的 `design` 入口。
-- 涉及作曲、配乐、音效、用代码生成音乐：先读其中的 `music` 入口。
+- 涉及作曲、配乐、音效、用代码生成音乐：索引中有 `music` 时，先读该入口。
 **动手前先读入口**，再按索引读相关的 skill，并遵守其中的硬规则；和规范冲突时，在输出或回执里说明理由。
 与这些都无关的任务（纯后端、纯脚本）可以跳过。
 """
@@ -256,6 +293,8 @@ SKILLS_NOTE = """\
 def skills_note(ctx: "Ctx", prompt: str) -> str:
     """设计 skills 入口存在、且 prompt 里还没提到它时，返回要附加的说明；否则返回空串。"""
     idx = ctx.setting("skills_index")
+    if idx == "{builtin_skills}":
+        idx = resource_path("skills/README.md").resolve().as_posix()
     if not idx or not (ctx.root / idx).is_file() or idx in prompt:
         return ""
     return SKILLS_NOTE.replace("<<INDEX>>", idx)
@@ -320,6 +359,12 @@ def self_argv(*args: str, frozen: bool | None = None, exe: str | None = None,
     if re.split(r"[/\\]", exe)[-1].lower() != "orch.exe":
         exe = re.sub(r"[^/\\]+$", "orch.exe", exe)
     return [exe, *args]
+
+
+INTERNAL_AGENTS = {
+    "selftest": {"label": "试音", "role": "内置连通测试（不花额度）",
+                 "color": "#F5E6C8", "cmd": self_argv("_echo")},
+}
 
 
 def app_dir() -> Path:
@@ -634,7 +679,7 @@ class Ctx:
         return self.cfg.get("agents", {})
 
     def agent(self, name: str) -> dict:
-        a = self.agents().get(name)
+        a = self.agents().get(name, INTERNAL_AGENTS.get(name))
         if not a:
             die(f"agents.toml 里没有 agent「{name}」。现有：{', '.join(self.agents()) or '无'}")
         if not a.get("cmd"):
@@ -1066,16 +1111,20 @@ def chain_members(item: str) -> list[str]:
     return [x.strip() for x in str(item).split("+") if x.strip()]
 
 
+def cli_block(ctx: Ctx, agent: str) -> str | None:
+    cmd0 = str(ctx.agent(agent)["cmd"][0])
+    return None if shutil.which(cmd0) else f"未安装命令 {cmd0}"
+
+
 def pick_agent(ctx: "Ctx", chain: list[str]) -> tuple[str | None, list[str], list[str]]:
-    """按顺序选第一个额度够的一项。返回 (选中的, 它后面剩下的, 跳过的原因)。
-    「a+b」里只要有人额度够就选上（只留额度够的人）；「@commander」永远可选。"""
+    """按顺序选第一个有可用 agent 的分道项，返回选中项、后续项和跳过原因。"""
     skipped = []
     for i, item in enumerate(chain):
         if item == COMMANDER:
             return item, chain[i + 1:], skipped
         ok = []
         for ag in chain_members(item):
-            why = quota_block(ctx, ag)
+            why = cli_block(ctx, ag) or quota_block(ctx, ag)
             if why is None:
                 ok.append(ag)
             else:
@@ -1184,6 +1233,8 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
     prompt_text = (ctx.root / prompt_rel).read_text(encoding="utf-8")
     use_stdin = True
     for i, c in enumerate(cmd):
+        if "{builtin_dsh_patch}" in c:
+            cmd[i] = c = c.replace("{builtin_dsh_patch}", str(resource_path("dsh-headless.patch.yml").resolve()))
         if "{prompt_file}" in c or "{prompt}" in c:
             use_stdin = False
             cmd[i] = c.replace("{prompt_file}", prompt_rel).replace("{prompt}", prompt_text)
@@ -1304,7 +1355,7 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
             elif nxt:
                 extra["handed_to_agent"] = nxt
             elif rec.get("chain"):
-                extra["error"] += "；后备 agent 也都没额度：" + "；".join(skipped)
+                extra["error"] += "；后备 agent 都不可用：" + "；".join(skipped)
     final = finish(status, code, **extra)
 
     if final.get("returned_to_commander"):
@@ -1449,7 +1500,8 @@ def init_project(root: Path) -> list[str]:
         d.mkdir(parents=True, exist_ok=True)
     made = []
     if not (root / "agents.toml").exists():
-        (root / "agents.toml").write_text(DEFAULT_AGENTS_TOML, encoding="utf-8")
+        config = DEFAULT_AGENTS_TOML.replace("python orch.py doctor", f"{cli_name()} doctor")
+        (root / "agents.toml").write_text(config, encoding="utf-8")
         made.append("agents.toml")
     tpl = ctx.tasks / "_TEMPLATE.md"
     if not tpl.exists():
@@ -1459,7 +1511,7 @@ def init_project(root: Path) -> list[str]:
     existing = cm.read_text(encoding="utf-8") if cm.exists() else ""
     if "<!-- orch:start -->" not in existing:
         sep = "\n\n" if existing and not existing.endswith("\n\n") else ""
-        section = CLAUDE_SECTION.replace("python orch.py", "orch") if is_frozen() else CLAUDE_SECTION
+        section = CLAUDE_SECTION.replace("python orch.py", cli_name())
         cm.write_text(existing + sep + section, encoding="utf-8")
         made.append("CLAUDE.md")
     gi = root / ".gitignore"
@@ -1579,11 +1631,11 @@ def cmd_dispatch(ctx: Ctx, a):
     for s in skipped:
         print(f"↷ 跳过 {s}")
     if agent is None:
-        die("这条道上的 agent 额度都不够：" + "；".join(skipped)
+        die("这条道上的 agent 都不可用：" + "；".join(skipped)
             + f"\n  确实要派，用 --to <agent> 指定；或 {cli_name()} quota --clear <agent>", code=2)
     task_rel = ctx.rel(tp)
     if agent == COMMANDER:
-        print(f"↩ 按分工交还{COMMANDER_LABEL}：{task_rel}（{lane or 'default'} 道，前面的 agent 额度不够）")
+        print(f"↩ 按分工交还{COMMANDER_LABEL}：{task_rel}（{lane or 'default'} 道）")
         print("  主控请在自己的会话里直接完成这张单。")
         sys.exit(4)
     receipt = ctx.receipts / f"{tp.stem}.json"
@@ -2131,6 +2183,21 @@ class DashboardState:
             self.ctx = ctx
         return {"ok": True, "project": _project_info(ctx)}
 
+    def open_demo(self) -> dict:
+        base = app_dir()
+        demo = base / "demo-project"
+        with _file_lock(base / "demo-project.lock"):
+            if not demo.exists():
+                with tempfile.TemporaryDirectory(prefix=".demo-", dir=base) as tmp:
+                    staged = Path(tmp) / demo.name
+                    shutil.copytree(resource_path("templates/demo-project"), staged)
+                    if is_frozen():
+                        config = staged / "agents.toml"
+                        config.write_text(config.read_text(encoding="utf-8").replace(
+                            "python orch.py doctor", f"{cli_name()} doctor"), encoding="utf-8")
+                    staged.rename(demo)
+        return self.switch(demo)
+
     def ctx_for(self, project_id: str | None) -> Ctx | None:
         if project_id is None:
             return self.ctx
@@ -2216,6 +2283,18 @@ def make_handler(state_or_ctx):
                 return self._runtime()
             if u.path == "/api/projects":
                 return self._projects()
+            brand = BRAND_ASSET.fullmatch(u.path)
+            if u.path == "/favicon.ico" or brand:
+                name = brand[1] if brand else "orch.ico"
+                try:
+                    path = resource_path("assets").resolve() / "brand" / name
+                    if path.resolve() != path:
+                        return self._send(404, b"not found", "text/plain")
+                    body = path.read_bytes()
+                except (OSError, RuntimeError):
+                    return self._send(404, b"not found", "text/plain")
+                ctype = "image/png" if path.suffix == ".png" else "image/x-icon"
+                return self._send(200, body, ctype, cache="public, max-age=3600")
             asset = CHARACTER_ASSET.fullmatch(u.path)
             if asset:
                 character, pose, ext = asset.groups()
@@ -2243,11 +2322,15 @@ def make_handler(state_or_ctx):
                     ctx = Ctx(ctx.root)
                     ctx._cfg = cfg
                     return self._json(doctor_report(ctx))
-                configured = cfg.get("agents", {})
+                configured = cfg.get("agents", {}).copy()
+                runs = ctx.list_runs(200)
+                for run in runs:
+                    name = run.get("agent")
+                    if name in INTERNAL_AGENTS:
+                        configured.setdefault(name, INTERNAL_AGENTS[name])
                 agents = [{"key": k, "label": v.get("label", k), "role": v.get("role", ""),
                            "color": agent_color(k, v)}
                           for k, v in configured.items()]
-                runs = ctx.list_runs(200)
                 now = dt.datetime.now().astimezone()
                 wf = compute_workflow(configured, runs, cfg.get("settings", {}), now)
                 every = state.all_runs(ctx)
@@ -2343,6 +2426,33 @@ def make_handler(state_or_ctx):
                 if not isinstance(rid, str) or not re.fullmatch(r"[\w-]+", rid) or not ctx.run_path(rid).exists():
                     return self._json({"error": "no such run"}, 404)
                 return self._json({"message": stop_run(ctx, rid)})
+            if u.path == "/api/selftest":
+                if "project" in data and not isinstance(data["project"], str):
+                    return self._json({"error": "not_found"}, 404)
+                ctx = self._ctx({"project": [data.get("project")]})
+                if ctx is None:
+                    return
+                cfg, error = _dashboard_config(ctx)
+                if error is not None:
+                    return self._json({"error": "bad_config", "detail": error}, 422)
+                ctx = Ctx(ctx.root)
+                ctx._cfg = cfg
+                rec = None
+                try:
+                    rec = create_run(ctx, "selftest", "run", "连通试音", "")
+                    spawn_bg(ctx, rec["id"])
+                except (OSError, SystemExit) as e:
+                    error = f"启动试音失败：{e}"
+                    if rec is not None:
+                        rec.update(status="failed", ended=now_iso(), error=error)
+                        ctx.save_run(rec)
+                    return self._json({"ok": False, "error": error}, 500)
+                return self._json({"ok": True, "id": rec["id"]})
+            if u.path == "/api/projects/demo":
+                try:
+                    return self._json(state.open_demo())
+                except (OSError, RuntimeError) as e:
+                    return self._json({"ok": False, "error": f"打开示例项目失败：{e}"}, 500)
             if u.path == "/api/projects/switch":
                 path = data.get("path")
                 if not path:
@@ -2486,12 +2596,6 @@ def cmd_dashboard(ctx: Ctx, a):
         srv.server_close()
 
 
-def resource_path(name: str) -> Path:
-    """随程序一起分发的文件：源码运行时在 orch.py 旁边，打包后在 PyInstaller 的资源目录里。"""
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    return base / name
-
-
 def dashboard_html() -> str:
     """每次请求都重新读，改 dashboard.html 刷新页面就能看到。"""
     try:
@@ -2533,7 +2637,7 @@ def main():
     s.add_argument("task", help="派活单路径，例如 tasks/login-api.md")
     s.add_argument("--to", help="直接指定 agent（不走分道、不自动换人）")
     s.add_argument("--lane", choices=["complex", "simple", "research", "backend", "frontend"],
-                   help="分道；不写就看派活单里的「类型：后端/前端」，都没有就走 default 道（没配则用 default_dispatch_to）")
+                   help="分道；不写就看派活单里的「类型：复杂/简单/调研」，没写类型就走 default 道")
     s.add_argument("--fg", action="store_true", help="前台运行")
 
     s = sub.add_parser("quota", help="查看各 agent 的额度状态")
@@ -2569,10 +2673,18 @@ def main():
     s.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     s.add_argument("--desktop", action="store_true", help="打开桌面看板")
 
+    sub.metavar = "{" + ",".join(sub.choices) + "}"
     s = sub.add_parser("_worker")
     s.add_argument("id")
+    sub.add_parser("_echo")
 
     a = p.parse_args()
+    if a.cmd == "_echo":
+        for i, line in enumerate(("试音开始", "正在派活", "正在写回执", "试音完成 ✓")):
+            if i:
+                time.sleep(0.5)
+            print(line, flush=True)
+        return
     ctx = Ctx(Path(a.root)) if a.root else (Ctx(Path.cwd()) if a.cmd == "init" else Ctx.find())
     {
         "init": cmd_init, "doctor": cmd_doctor, "run": cmd_run, "plan": cmd_plan,

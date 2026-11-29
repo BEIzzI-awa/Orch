@@ -1,0 +1,42 @@
+{
+    "task":  "tasks/release-build.md",
+    "status":  "partial",
+    "files_changed":  [
+                          "build.ps1",
+                          "build/check_privacy.py",
+                          "build/gen_icon.py",
+                          "build/installer.iss",
+                          "build/orch.spec",
+                          "build/orch.ico",
+                          "build/wizard-side.bmp",
+                          "build/wizard-side-2x.bmp",
+                          "build/wizard-small.bmp",
+                          "assets/brand/orch.ico",
+                          "assets/brand/icon-16.png",
+                          "assets/brand/icon-32.png",
+                          "assets/brand/icon-64.png",
+                          "assets/brand/icon-256.png",
+                          "assets/brand/tray-base.png",
+                          "docs/QUICKSTART.md",
+                          "dsh-headless.patch.yml",
+                          "skills/README.md",
+                          "skills/design/SKILL.md",
+                          "skills/design/masters.md",
+                          "skills/design/review-checklist.md",
+                          "skills/design/tokens.css",
+                          "skills/design-copywriting/SKILL.md",
+                          "skills/design-dataviz/SKILL.md",
+                          "skills/design-film/SKILL.md",
+                          "skills/design-foundations/SKILL.md",
+                          "skills/design-motion/SKILL.md",
+                          "skills/design-typography/SKILL.md",
+                          "skills/design-ui/SKILL.md",
+                          "receipts/release-build.json"
+                      ],
+    "tests":  {
+                  "command":  "powershell -ExecutionPolicy Bypass -File build.ps1",
+                  "passed":  false,
+                  "summary":  "退出码 1，沙箱拒绝启动本机 Python 3.13。单独启动 ISCC.exe 也被拒绝。发布专项 test_release.py 的 11 项通过。PowerShell 解析、缺 VERSION 退出 1、双语消息键和打包资源映射静态检查、图标与侧图校验、skills 脱敏和链接检查、隐私扫描样本均通过。全量 146 项中四项音视频测试受 ffmpeg 运行错误影响，一项桌面托盘测试需要完整 Pillow（可运行的旧包运行时缺少 ImageEnhance）。"
+              },
+    "notes":  "主控请在本机运行 build.ps1，完成 0.4.0 PyInstaller、包内冒烟、最终隐私扫描和 ISCC，随后验证安装、启动和卸载。此次未生成 0.4.0 ZIP/安装包。16px 是 8× 超采样重画，50% alpha 主体实测 14×14，省去金边。32px 同构图重画，加入细金边，保留四色点、O 弧和 45° 指挥棒。64px 从母图缩放加轻微锐化，保留金边与徽记。256px 同法保留珐琅和装饰细节。ICO 含 16/24/32/48/64/128/256 七帧，托盘底图为 64px 简化画法。向导侧图为 164×314 与 328×628，保留整图，上下从边缘渐变补齐。完成页用记事本打开包内 _internal/docs/QUICKSTART.md，以支持没有 Markdown 文件关联的 Windows。隐私扫描检查 C:\\Users\\\u003c当前用户名\u003e、正斜杠和反斜杠转义形式、当前 USERPROFILE、D:\\Agents、D:/Agents、当前 Git user.email 及作者/提交者邮箱环境变量。所有文件含隐藏与二进制、ZIP 和 PyInstaller 嵌入内容均扫描，匹配使用 UTF-8、UTF-16 LE/BE；报告文件或归档成员与匹配类别。45 个第一方输入未命中，旧 0.3 包审计未命中，0.4.0 实际包待主控验收。skills/ 另检查 OneDrive、通用用户路径前缀和本机项目文件名，均无命中。"
+}

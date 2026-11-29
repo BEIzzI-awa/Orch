@@ -24,6 +24,9 @@ DEFAULT_W, DEFAULT_H = 1440, 880
 MUTEX_NAME = r"Local\OrchDesktopV1"
 BG = "#0D0F14"
 IDLE_COLOR = "#3FC8B4"
+DECISION_COLOR = "#F2C46D"
+APPROVED_COLOR = "#7BD88F"
+ERROR_COLOR = "#F06A6A"
 TERMINAL_RUN_STATUSES = {"done", "failed", "lost", "stopped"}
 
 _MUTEX_HANDLE = None
@@ -86,6 +89,24 @@ def tray_state(workflow: dict) -> str:
     return "idle"
 
 
+def tray_detail(workflow: dict) -> str:
+    """按托盘四态返回悬停提示，可通过 workflow['project'] 附上项目名。"""
+    wf = workflow or {}
+    state = tray_state(wf)
+    if state == "busy":
+        count = int(wf["active_count"])
+        project = wf.get("project") or "未选择项目"
+        return f"orch · {count} 项执行中（{project}）"
+    if state == "decision":
+        return {
+            "approved": "orch · 审查通过，可以合并",
+            "changes_requested": "orch · 审查提出修改意见，等你查看",
+        }.get(wf.get("stage"), "orch · 两份方案已就位，等你拍板")
+    if state == "error":
+        return "orch · 有任务执行受挫，点此查看日志"
+    return "orch · 待命中"
+
+
 def notify_events(runs: list[dict], seen: set, project: str) -> list[tuple[str, str]]:
     """只有三种通知：方案就位 / 审查结论 / 失败或失联；同一个 run 只返回一次。"""
     out: list[tuple[str, str]] = []
@@ -127,8 +148,13 @@ def notify_events(runs: list[dict], seen: set, project: str) -> list[tuple[str, 
     return out
 
 
-def make_tray_image(state: str, color: str):
-    """画 64×64 RGBA 托盘图标：浅色几何标 + 右下角状态点。"""
+def _brand_path(name: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / "assets" / "brand" / name
+
+
+def _legacy_tray_image(state: str, color: str):
+    """品牌底图不可用时，保留原来的几何标和状态点。"""
     from PIL import Image, ImageDraw
 
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
@@ -141,8 +167,75 @@ def make_tray_image(state: str, color: str):
     if state != "idle":
         dot = color or IDLE_COLOR
         if state == "error":
-            dot = "#F06A6A"
-        draw.ellipse((40, 40, 62, 62), fill=dot, outline="#0D0F14", width=3)
+            dot = ERROR_COLOR
+        draw.ellipse((40, 40, 62, 62), fill=dot, outline=BG, width=3)
+    return img
+
+
+def _tint_tray_lights(img, arc_color: str, dot_color: str | None = None):
+    from PIL import ImageColor
+
+    arc = ImageColor.getrgb(arc_color)
+    dots = ImageColor.getrgb(dot_color) if dot_color else None
+    # build/gen_icon.py 的四枚星点色；宽容少量缩放混色。
+    dot_palette = ((224, 122, 85), (201, 195, 240), (155, 123, 255), (62, 111, 219))
+    pixels = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = pixels[x, y]
+            if not a:
+                continue
+            accent = None
+            if dots and any(abs(r - dr) + abs(g - dg) + abs(b - db) <= 36 for dr, dg, db in dot_palette):
+                accent = dots
+            elif abs(r - 239) + abs(g - 197) + abs(b - 141) <= 40:
+                accent = arc
+            if accent:
+                peak = max(r, g, b)
+                pixels[x, y] = (*(round(channel * peak / 255) for channel in accent), a)
+
+
+def make_tray_image(state: str, color: str):
+    """合成 64×64 RGBA 品牌徽章与托盘状态角标。"""
+    from PIL import Image, ImageDraw, ImageEnhance
+
+    try:
+        with Image.open(_brand_path("tray-base.png")) as base:
+            img = base.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+    except (OSError, ValueError):
+        return _legacy_tray_image(state, color)
+
+    if state == "idle":
+        _tint_tray_lights(img, "#A0DCD5")
+        return img
+    draw = ImageDraw.Draw(img)
+    ink = "#F5E6C8"
+    if state == "busy":
+        accent = color or IDLE_COLOR
+        _tint_tray_lights(img, accent, accent)
+        draw.ellipse((34, 34, 63, 63), fill=accent, outline=BG, width=4)
+        draw.polygon(((43, 40), (57, 48), (43, 57)), fill=ink, outline=BG, width=2)
+    elif state == "decision":
+        accent = (color or DECISION_COLOR).upper()
+        if accent == APPROVED_COLOR:
+            mark = ((36, 49), (44, 57), (59, 40))
+            draw.line(mark, fill=BG, width=12, joint="curve")
+            draw.line(mark, fill=accent, width=6, joint="curve")
+        elif accent == ERROR_COLOR:
+            draw.rounded_rectangle((42, 33, 56, 54), radius=4, fill=BG)
+            draw.rounded_rectangle((46, 36, 52, 51), radius=2, fill=accent)
+            draw.ellipse((43, 52, 55, 63), fill=BG)
+            draw.ellipse((46, 55, 52, 61), fill=accent)
+        else:
+            draw.polygon(((48, 32), (63, 48), (48, 63), (33, 48)), fill=DECISION_COLOR, outline=BG, width=4)
+    elif state == "error":
+        img = ImageEnhance.Brightness(img).enhance(.65)
+        draw = ImageDraw.Draw(img)
+        draw.ellipse((34, 34, 63, 63), fill=ERROR_COLOR, outline=BG, width=4)
+        cross = (((43, 43), (54, 54)), ((54, 43), (43, 54)))
+        for fill, width in ((BG, 8), (ink, 4)):
+            for mark in cross:
+                draw.line(mark, fill=fill, width=width)
     return img
 
 
@@ -244,6 +337,33 @@ def _apply_dark_titlebar(hwnd: int | None, color: str = BG) -> None:
                                       ctypes.byref(value), ctypes.sizeof(value))
     except Exception:
         pass
+
+
+def _apply_window_icon(hwnd: int | None) -> list[int]:
+    if os.name != "nt" or not hwnd:
+        return []
+    path = _brand_path("orch.ico")
+    if not path.is_file():
+        return []
+
+    user32 = ctypes.windll.user32
+    load = user32.LoadImageW
+    load.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint,
+                     ctypes.c_int, ctypes.c_int, ctypes.c_uint)
+    load.restype = ctypes.c_void_p
+    send = user32.SendMessageW
+    send.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+    send.restype = ctypes.c_ssize_t
+    image_icon, lr_loadfromfile, wm_seticon = 1, 0x0010, 0x0080
+    icons = []
+    # ICON_SMALL / ICON_BIG，尺寸取 Windows 的小图标与标准图标度量。
+    for kind, x_metric, y_metric in ((0, 49, 50), (1, 11, 12)):
+        icon = load(None, str(path), image_icon, user32.GetSystemMetrics(x_metric),
+                    user32.GetSystemMetrics(y_metric), lr_loadfromfile)
+        if icon:
+            send(hwnd, wm_seticon, kind, icon)
+            icons.append(icon)
+    return icons
 
 
 def _foreground_is(hwnd: int | None) -> bool:
@@ -354,6 +474,7 @@ class Shell:
         self.owns_instance = False
         self.seen: set = set()
         self.hwnd: int | None = None
+        self._window_icons: list[int] = []
         self._geometry_saved = 0.0
         self._title = ""
 
@@ -474,6 +595,10 @@ class Shell:
             if hwnd:
                 self.hwnd = hwnd
                 _apply_dark_titlebar(hwnd)
+                try:
+                    self._window_icons = _apply_window_icon(hwnd)
+                except Exception as exc:
+                    _log(f"设置窗口图标失败：{exc}")
                 return
             time.sleep(0.2)
 
@@ -740,6 +865,9 @@ class Shell:
     # ── 清理 ──
     def cleanup(self):
         self._save_geometry()
+        for icon in self._window_icons:
+            ctypes.windll.user32.DestroyIcon(ctypes.c_void_p(icon))
+        self._window_icons.clear()
         if self.tray is not None:
             self.tray.stop()
         self._stop_server()
@@ -764,7 +892,7 @@ class Tray:
         pystray = self.pystray
         self._prime_seen(self.shell.current_ctx())
         self.icon = pystray.Icon("orch", make_tray_image("idle", IDLE_COLOR),
-                                 "orch", menu=self._menu())
+                                 tray_detail({}), menu=self._menu())
         threading.Thread(target=self.icon.run, daemon=True, name="orch-tray").start()
         threading.Thread(target=self._loop, daemon=True, name="orch-tray-loop").start()
 
@@ -884,19 +1012,16 @@ class Tray:
             try:
                 active = [r for r in ctx.list_runs() if r.get("status") in ("queued", "running")]
                 if active:
-                    color = self.shell.orch.agent_color(active[0].get("agent", ""), ctx.agents())
+                    agent = active[0].get("agent") or ""
+                    configured = ctx.agents().get(agent) or getattr(self.shell.orch, "INTERNAL_AGENTS", {}).get(agent)
+                    color = shell.orch.agent_color(agent, configured)
             except (Exception, SystemExit):
                 pass
         elif state == "decision":
-            stage = str(wf.get("stage") or "")
-            if stage == "approved":
-                color = "#7BD88F"
-            elif stage == "changes_requested":
-                color = "#F06A6A"
-            else:
-                color = "#F2C46D"
+            color = {"approved": APPROVED_COLOR, "changes_requested": ERROR_COLOR}.get(
+                wf.get("stage"), DECISION_COLOR)
         elif state == "error":
-            color = "#F06A6A"
+            color = ERROR_COLOR
         if (state, color) != (self._image_state, self._color):
             self._image_state, self._color = state, color
             image = make_tray_image(state, color)
@@ -905,21 +1030,7 @@ class Tray:
             except Exception:
                 pass
         name = shell.project_name()
-        if state == "busy":
-            active_count = int(wf.get("active_count") or 0)
-            tip = f"orch · {active_count} 项执行中（{name or '未选择项目'}）"
-        elif state == "decision":
-            stage = str(wf.get("stage") or "")
-            if stage == "approved":
-                tip = "orch · 审查通过，可以合并"
-            elif stage == "changes_requested":
-                tip = "orch · 审查提出修改意见，等待返工"
-            else:
-                tip = "orch · 两份方案已就位，等你拍板"
-        elif state == "error":
-            tip = "orch · 任务执行受挫，点击查看"
-        else:
-            tip = "orch · 待命中"
+        tip = tray_detail({**wf, "project": name})
         self.notice = tip
         try:
             self.icon.title = tip

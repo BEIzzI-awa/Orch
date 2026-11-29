@@ -14,3 +14,5 @@ dist/
 assets/characters/raw/
 presentations/
 ppt-template/
+assets/brand/raw/
+build/*.bmp

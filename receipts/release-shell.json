@@ -1,0 +1,11 @@
+{
+  "task": "tasks/release-shell.md",
+  "status": "done",
+  "files_changed": ["dashboard.html", "desktop.py", "receipts/release-shell.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_glass_ui tests.test_dashboard tests.test_desktop_shell -v",
+    "passed": true,
+    "summary": "41 项全部通过。另有 release ServerTest 3 项通过。Edge 以 1440px 和 375px 验证欢迎页、乐团点名、首次上岗、复制与桌面桥接调用，并用实际本地后端从欢迎页打开示例、完成试音、看到 Claude 从工作中切到交付并打开试音日志。用临时图片验证 16px 托盘角标和旧图回退，用隐藏 Win32 窗口验证 ICON_SMALL、ICON_BIG 的设置和读取。"
+  },
+  "notes": "新增元素 ID 为 welcome-demo、doctor-title、first-run、first-run-title、first-run-selftest、first-run-copy、first-run-reveal、first-run-config。顶栏 22×22 图标缺失时仅显示 orch 字标，欢迎页 64×64 徽章缺失时显示原位字标，favicon 缺失时由浏览器显示默认标签图标。托盘采用 64×64 品牌底图，待命时淡青弧光且无角标，执行中弧光与四色星点采用当前 agent 色并叠同色圆章与亮色 ▶，待拍板、审查通过、需返工分别叠琥珀 ◆、翠绿 ✓、珊瑚 !，出错时底图降亮至 65% 并叠珊瑚红圆章与柔白 ✕。角标使用 #0D0F14 描边。tray-base.png 缺失或不可读时沿用原几何图标与状态点，orch.ico 缺失时跳过 WM_SETICON。定稿只给了全缺和部分缺失的提示，补第三条「已有 4 / 4 位角色就位」。Gemini 和 DeepSeek 按原文给纯文字安装指引，按钮分别复制检测命令 agy 和 dsh。沿用现有看板玻璃 token 与字体，图标尺寸按定稿。系统托盘区域的实际显示及 pywebview 原生文件打开由主控随安装包验收，此次验证了图像合成、Win32 图标设置及桌面桥接的页面调用。"
+}

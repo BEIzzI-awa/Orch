@@ -1,0 +1,18 @@
+{
+  "task": "tasks/release-core.md",
+  "status": "partial",
+  "files_changed": [
+    "orch.py",
+    "VERSION",
+    "templates/demo-project/agents.toml",
+    "templates/demo-project/README.md",
+    "templates/demo-project/tasks/hello-orch.md",
+    "receipts/release-core.json"
+  ],
+  "tests": {
+    "command": "python -m unittest tests.test_release -v; python -m unittest discover tests",
+    "passed": false,
+    "summary": "发布专项 11 项全通过。原样全量命令运行 146 项，142 项通过，4 项音频检查受仓库内 FFmpeg 启动故障（0xC0000142）影响。将同一份 FFmpeg 复制到临时目录并仅在验证进程中切换其路径后，全量 146 项通过。"
+  },
+  "notes": "§2.1–2.6 已实现。补验覆盖两种资源占位符、模拟打包版初始化、并发打开示例及保留用户修改、指定项目试音、Claude 状态、品牌白名单和缓存。生成的工作流说明使用 dispatch 的现有后台默认行为，省略无效的 --bg。品牌素材由主控提供，路由已用临时文件验证。源码试音通过，打包版由构建验收覆盖。回执标记 partial，因为需要主控在本机原样复跑全量命令。"
+}

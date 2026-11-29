@@ -1,0 +1,216 @@
+/* ============================================================
+   tokens.css — 通用设计变量
+   规则和理由见同一套设计 skills 的 SKILL.md。
+   不能写成变量的（强调色面积、一屏一个主按钮、动画可中断）见 ui-system 和 motion。
+   用法：<link rel="stylesheet" href="tokens.css">，或把需要的部分复制进页面。
+   新增或修改变量时，同步对应的设计规范。
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- 字体（typography §1） ---------- */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Cascadia Code", "SF Mono", Consolas, Menlo, "PingFang SC", "Microsoft YaHei UI", monospace;
+  --font-display: var(--font-ui);   /* 视频/海报的标题卡可以换成 1 款展示字体，只改这里 */
+
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;                   /* 极少用 */
+
+  /* ---------- 字号（typography §2） ----------
+     --text-dense（13px）只给高密度表格/日志正文；用了它就不用 --text-body（14px） */
+  --text-caption: 11px;
+  --text-xs: 12px;
+  --text-dense: 13px;
+  --text-body: 14px;
+  --text-reading: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 30px;
+  --text-4xl: 36px;
+  --text-5xl: 48px;
+  --text-6xl: 60px;
+  --text-7xl: 72px;
+
+  /* ---------- 行高（typography §3） ---------- */
+  --leading-tight: 1.1;      /* 大标题 */
+  --leading-title: 1.25;     /* 中标题、中文大标题 */
+  --leading-latin: 1.45;     /* 纯西文界面正文 */
+  --leading-ui: 1.55;        /* 中文界面正文、表格、AVG 对话框（示例默认值） */
+  --leading-reading: 1.7;    /* 中文长文 */
+
+  /* ---------- 字距（typography §5） ---------- */
+  --tracking-body: 0;
+  --tracking-cjk: 0.02em;
+  --tracking-title-sm: -0.01em;   /* 20px */
+  --tracking-title: -0.02em;      /* 24~36px */
+  --tracking-display: -0.03em;    /* ≥48px */
+  --tracking-caps: 0.06em;        /* 全大写短标签、长数字串 */
+
+  /* ---------- 间距（ui-system §1）：只用这些值 ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --space-32: 128px;
+
+  --gap-icon: 8px;       /* 图标与文字 */
+  --control-h: 36px;     /* 按钮、输入框；可选 32 / 40 */
+  --row-h: 36px;         /* 表格行；可选 40 */
+  --card-pad: 16px;
+
+  /* ---------- 圆角（ui-system §6） ---------- */
+  --radius-sm: 6px;      /* 按钮、输入框 */
+  --radius-md: 8px;      /* 卡片 */
+  --radius-lg: 12px;     /* 宣传页卡片；更大的只给品牌页 */
+  --radius-pill: 999px;
+
+  /* ---------- 表面与文字（暗色） ---------- */
+  --bg: #0D0F14;
+  --panel: #121620;
+  --card: #171C27;
+  --overlay: #1D2431;            /* 弹窗、浮层 */
+  --line: #262C38;               /* 纯分隔线，不表达状态 */
+  --line-2: #323A4A;             /* 分隔线 hover */
+  --line-interactive: #64748B;   /* 输入框、可点卡片等可交互边界，对 --card 和 --overlay 都 ≥ 3:1 */
+  --text: #E8E6E1;
+  --muted: #8A90A0;
+  --faint: #5C6475;              /* 只给装饰和禁用态，不用于正文 */
+
+  /* ---------- 强调色与状态色（ui-system §3） ---------- */
+  --accent: #E8E6E1;             /* 主按钮、选中态：反白高亮，和三个 agent 色都不撞 */
+  --accent-text: #0D0F14;        /* 主按钮上的文字 */
+  --accent-weak: rgb(232 230 225 / .10);
+  --ok: #7BD88F;
+  --warn: #F2C46D;
+  --bad: #F06A6A;
+  --info: #8FB3FF;
+  --focus-color: #E8E6E1;
+
+  /* ---------- agent 标识色：看板 / CLI / 界面 ---------- */
+  --agent-claude: #E07A55;
+  --agent-gemini: #6E9BFF;
+  --agent-deepseek: #3FC8B4;
+  --agent-review: #2FA89A;
+
+  /* ---------- 角色色：视频 / 立绘 / 宣传片。不和上面混用 ---------- */
+  --char-claude: #F08A4B;
+  --char-gemini: #8A7BFF;
+  --char-deepseek: #3E6FDB;
+  --char-user: #F5E6C8;
+
+  /* ---------- 图表（dataviz §4）：只给图表，不进按钮和卡片 ---------- */
+  --chart-grid: #262C38;
+  --chart-axis: #8A90A0;
+  --chart-line: 2px;
+  --chart-1: #6E9BFF;
+  --chart-2: #E07A55;
+  --chart-3: #3FC8B4;
+  --chart-4: #C792EA;
+  --chart-5: #F2C46D;
+  --chart-6: #F07F9C;
+
+  /* ---------- 阴影（暗色下只给浮层；层级优先用表面亮度 + 边框） ---------- */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .12);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / .24), 0 2px 6px rgb(0 0 0 / .16);
+
+  /* ---------- 动效（motion §2 §3）：桌面快档 ---------- */
+  --dur-1: 120ms;        /* 按下 / hover / 颜色 */
+  --dur-2: 200ms;        /* tooltip / popover */
+  --dur-3: 300ms;        /* 弹窗 / 抽屉 / 页面 */
+  --dur-4: 400ms;        /* 大面积转场 */
+  --dur-exit-1: 100ms;   /* 离场 ≈ 进场 × 0.7~0.8 */
+  --dur-exit-2: 160ms;
+  --dur-exit-3: 240ms;
+  --dur-exit-4: 300ms;
+  --ease-out: cubic-bezier(.05, .7, .1, 1);    /* 进场：M3 emphasized decelerate */
+  --ease-in: cubic-bezier(.3, 0, .8, .15);     /* 离场：M3 emphasized accelerate */
+  --ease-move: cubic-bezier(.2, 0, 0, 1);      /* 屏内移动：M3 standard */
+  --ease-out-expo: cubic-bezier(.16, 1, .3, 1);/* 大标题逐行上滑 */
+  --spring-stiffness: 300;                     /* 给 JS 动画库读取 */
+  --spring-damping: 24;
+  --motion-shift: 12px;                        /* 进场位移量；减弱动效时为 0 */
+
+  /* ---------- 焦点（ui-system §9） ---------- */
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* ---------- 布局（ui-system §2 §6） ---------- */
+  --container: 1280px;
+  --measure: 65ch;
+  --modal-w: 560px;
+  --drawer-w: min(840px, 94vw);
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 24px;
+
+  /* ---------- 氛围层颗粒（ui-system §10） ---------- */
+  --grain-opacity: .04;
+  --grain-size: 180px;
+
+  /* ---------- 层级 ---------- */
+  --z-sticky: 10;
+  --z-dropdown: 20;
+  --z-modal: 40;
+  --z-toast: 50;
+}
+
+/* 亮色：营销页、文档。工具界面默认暗色。 */
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FAFAF7;
+  --panel: #F1F0EB;
+  --card: #FFFFFF;
+  --overlay: #FFFFFF;
+  --line: #DCD9D1;
+  --line-2: #C7C3B9;
+  --line-interactive: #8A867C;
+  --text: #1A1A18;
+  --muted: #5F6167;
+  --faint: #8A8C93;
+  --accent: #1A1A18;
+  --accent-text: #FFFFFF;
+  --accent-weak: rgb(26 26 24 / .06);
+  --ok: #1F7A3A;
+  --warn: #8A5A00;
+  --bad: #B3261E;
+  --info: #2F5FD0;
+  --focus-color: #1A1A18;
+  --chart-grid: #E6E3DC;
+  --chart-axis: #5F6167;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .06), 0 1px 3px rgb(0 0 0 / .10);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / .10), 0 2px 6px rgb(0 0 0 / .06);
+}
+
+/* 减弱动效：位移归零、时长压短，但保留透明度和颜色反馈（motion §1） */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-2: 150ms;
+    --dur-3: 150ms;
+    --dur-4: 150ms;
+    --dur-exit-2: 120ms;   /* 离场仍比进场快 */
+    --dur-exit-3: 120ms;
+    --dur-exit-4: 120ms;
+    --motion-shift: 0px;
+  }
+}
+
+/* 通用基础（可选）：数字等宽、焦点环 */
+.num, td, time { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+
+/* 断点（CSS 变量不能用于 @media，写死；ui-system §2）：
+   < 672：4 栏，页边距 16
+   672~1055：8 栏，24
+   1056~1311：12 栏，32
+   1312~1583：12 栏，32
+   ≥ 1584：12 栏，48
+   验收：1440 桌面 + 375 手机各截一张。 */

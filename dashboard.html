@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>orch · 指挥台</title>
+<link rel="icon" href="/favicon.ico">
 <style>
 :root{
   --bg:#0D0F14; --panel:#121620; --card:#171C27; --line:#262C38; --line-2:#323A4A;
@@ -54,6 +55,8 @@ button[hidden]{display:none}
 /* ── 顶栏 ───────────────────────────────────── */
 .topbar{flex:0 0 var(--topbar-h);min-height:var(--topbar-h);display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-4);border-bottom:1px solid var(--glass-line);position:relative;z-index:10}
 .logo,.count b,.welcome-mark{font-family:var(--font-condensed);font-size:24px;font-weight:350;font-variation-settings:"wdth" 82,"wght" 350;line-height:1;letter-spacing:-.01em}
+.logo{display:inline-flex;align-items:center;gap:var(--space-2)}
+.logo img{flex:none}
 .badge{font-size:12px;color:var(--muted);border:1px solid var(--line-2);border-radius:999px;padding:2px 9px;line-height:1.5}
 .proj{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
 .grow{flex:1 1 auto;min-width:8px}
@@ -238,11 +241,16 @@ button[hidden]{display:none}
 .welcome{position:fixed;inset:var(--topbar-h) 0 0;z-index:30;overflow:auto;background-color:var(--bg);background-image:radial-gradient(ellipse at 50% 18%,rgba(38,44,56,.34) 0%,rgba(13,15,20,0) 64%),radial-gradient(rgba(38,44,56,.22) 1px,transparent 1.2px);background-size:auto,32px 32px;background-position:center,0 0}
 .welcome-inner{width:560px;max-width:calc(100% - 32px);margin:clamp(40px,9vh,96px) auto 0;padding-bottom:120px;display:flex;flex-direction:column;align-items:center;text-align:center}
 .welcome-mark{color:var(--muted);margin-bottom:var(--space-4)}
+.welcome-mark img{display:block;filter:drop-shadow(0 0 var(--space-3) color-mix(in srgb,var(--warn) 22%,transparent))}
+.welcome-mark img:not([hidden]) + span{display:none}
 .welcome h1{margin:0 0 8px;font-family:var(--font-display-zh);font-size:24px;font-weight:300;letter-spacing:-.01em}
 .welcome-sub{margin:0 0 24px;font-size:13px;color:var(--muted);line-height:1.6}
 .btn-primary{height:36px;padding:0 18px;background:var(--accent);border:1px solid var(--accent);border-radius:6px;color:var(--accent-text);font-size:13px;font-weight:500}
 .btn-primary:hover{background:#F4F2ED;border-color:#F4F2ED}
 #welcome-copy{margin-top:8px;font-size:12px}
+.welcome-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-2)}
+.welcome-actions button{min-height:36px;padding:0 var(--space-4)}
+.recent:empty{display:none}
 .recent{width:100%;margin-top:30px;display:flex;flex-direction:column;gap:2px;text-align:left}
 .recent-label{font-size:12px;color:var(--faint);letter-spacing:.06em;padding:0 10px 6px}
 .recent-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;width:100%;padding:9px 10px;background:transparent;border:1px solid transparent;border-radius:6px;text-align:left}
@@ -268,16 +276,37 @@ button[hidden]{display:none}
 .check-line{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:2px}
 .check-line input{accent-color:var(--accent);margin:0}
 
-/* ── 环境体检条 ─────────────────────────────── */
-.doctor-bar{position:relative;flex:0 0 auto;min-height:36px;display:flex;align-items:center;gap:8px;padding:4px 20px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--warn) 7%,transparent);font-size:12px;color:var(--muted)}
-.doctor-bar .d-icon{flex:none;color:var(--warn);font-size:13px}
-.doctor-bar #doctor-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.doctor-bar button{flex:none;padding:1px 8px;font-size:11px;background:transparent;color:var(--muted)}
-.doctor-bar button:hover{color:var(--text)}
-.doctor-detail{position:absolute;left:20px;right:20px;top:100%;z-index:9;margin-top:4px;padding:10px 12px;background:var(--overlay);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.4);font-size:12px;color:var(--muted);line-height:1.6}
-.doctor-detail .d-row{display:flex;gap:8px;justify-content:space-between}
-.doctor-detail .d-row b{color:var(--text);font-weight:500}
-.doctor-detail code{font-family:var(--font-mono);color:var(--warn)}
+/* ── 乐团点名 / 首次上岗 ─────────────────────── */
+.doctor-bar{position:relative;flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-4);padding:var(--space-1) var(--space-4);border-bottom:1px solid var(--glass-line);background:var(--glass-lite);color:var(--muted)}
+.doctor-summary{flex:1 1 400px;min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-2)}
+.doctor-summary h2,.first-run h2{margin:0;color:var(--text);font-size:16px;font-weight:500}
+#doctor-text{font-variant-numeric:tabular-nums}
+.doctor-actions,.first-run-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.doctor-detail{position:absolute;inset:100% var(--space-4) auto auto;z-index:9;margin-top:var(--space-1);width:min(880px,calc(100% - 2 * var(--space-4)));max-height:50vh;overflow:auto;overscroll-behavior:contain;padding:var(--space-4);background:var(--glass-lite),var(--bg);border:1px solid var(--line-interactive);border-radius:var(--radius-md);color:var(--muted);line-height:1.6}
+.doctor-guide{list-style:none;display:grid;gap:var(--space-3);margin:0;padding:0}
+.doctor-detail .d-row{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) auto;align-items:center;gap:var(--space-2) var(--space-4)}
+.doctor-role{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-2);color:var(--text)}
+.doctor-status{font-size:12px;color:var(--warn);white-space:nowrap}
+.doctor-status[data-ready]{color:var(--ok)}
+.doctor-detail code,.first-run code{font-family:var(--font-mono);color:var(--text);overflow-wrap:anywhere}
+.doctor-detail p{margin:var(--space-3) 0 0}
+.doctor-other{overflow-wrap:anywhere}
+.doctor-bar button,.first-run button:not(.btn-primary),#welcome-demo{min-height:32px;padding:var(--space-1) var(--space-2);border-color:var(--line-interactive);background:transparent}
+.doctor-bar button:hover,.first-run button:not(.btn-primary):hover,#welcome-demo:hover{background:var(--accent-weak)}
+.doctor-detail button{justify-self:start}
+.doctor-bar button:active,.first-run button:active,#welcome-demo:active{opacity:.75}
+.doctor-bar button:disabled,.first-run button:disabled,#welcome-demo:disabled{opacity:.55;cursor:default}
+#welcome-demo{min-height:36px;padding:0 var(--space-4)}
+.first-run{flex:none;padding:var(--space-4);border:1px solid var(--glass-line);border-radius:var(--radius-lg);background:var(--glass);color:var(--muted)}
+.first-run ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4);margin:var(--space-3) 0 0;padding-inline-start:var(--space-4)}
+.first-run li{padding-inline-start:var(--space-1)}
+.first-run li::marker{color:var(--text);font-variant-numeric:tabular-nums}
+.first-run h3{margin:0;font-size:13px;font-weight:500;color:var(--text)}
+.first-run p{margin:var(--space-1) 0 var(--space-2);line-height:1.6}
+@media (max-width:767px){
+  .first-run ol{grid-template-columns:minmax(0,1fr)}
+  .doctor-detail .d-row{grid-template-columns:minmax(0,1fr)}
+}
 
 /* ── 空态 / 轻提示 ──────────────────────────── */
 .empty-action{display:flex;flex-direction:column;align-items:center;gap:8px;line-height:1.6}
@@ -630,7 +659,7 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   <span class="ambient-light char-deepseek"></span>
 </div>
 <header class="topbar glass">
-  <span class="logo">orch</span>
+  <span class="logo"><img src="/assets/brand/icon-64.png" alt="" width="22" height="22" hidden onload="this.hidden=false" onerror="this.hidden=true">orch</span>
   <span class="badge">指挥台</span>
   <button class="proj" id="proj" type="button" aria-haspopup="dialog" aria-expanded="false" title="切换项目（Ctrl+K）">
     <span class="proj-name" id="proj-name">未选择项目</span>
@@ -663,15 +692,48 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   </div>
 </div>
 
-<div class="doctor-bar" id="doctor-bar" hidden>
-  <span class="d-icon" aria-hidden="true">⚠</span>
-  <span id="doctor-text"></span>
-  <span class="grow"></span>
-  <button id="doctor-more" type="button" aria-expanded="false" aria-controls="doctor-detail">查看指引</button>
-  <button id="doctor-recheck" type="button">重新检测</button>
-  <button id="doctor-ignore" type="button">忽略</button>
-  <div class="doctor-detail" id="doctor-detail" hidden></div>
-</div>
+<section class="doctor-bar" id="doctor-bar" aria-labelledby="doctor-title" hidden>
+  <div class="doctor-summary">
+    <h2 id="doctor-title">乐团点名</h2>
+    <span id="doctor-text" role="status"></span>
+  </div>
+  <div class="doctor-actions">
+    <button id="doctor-more" type="button" aria-expanded="false" aria-controls="doctor-detail">查看安装指引</button>
+    <button id="doctor-recheck" type="button">重新检测</button>
+    <button id="doctor-ignore" type="button">暂时收起</button>
+  </div>
+  <div class="doctor-detail" id="doctor-detail" hidden>
+    <ul class="doctor-guide" role="list">
+      <li class="d-row" data-agent="claude">
+        <span class="doctor-role">Claude（总指挥）<span class="doctor-status"></span></span>
+        <span><code>npm install -g @anthropic-ai/claude-code</code> · 装完运行 <code>claude</code> 登录账号</span>
+        <button type="button" data-copy="npm install -g @anthropic-ai/claude-code" aria-label="复制 Claude 安装命令">复制命令</button>
+      </li>
+      <li class="d-row" data-agent="codex">
+        <span class="doctor-role">ChatGPT（执行·优先）<span class="doctor-status"></span></span>
+        <span><code>npm install -g @openai/codex</code> · 装完运行 <code>codex login</code> 登录 ChatGPT</span>
+        <button type="button" data-copy="npm install -g @openai/codex" aria-label="复制 ChatGPT 安装命令">复制命令</button>
+      </li>
+      <li class="d-row" data-agent="gemini">
+        <span class="doctor-role">Gemini（副指挥）<span class="doctor-status"></span></span>
+        <span>安装 Antigravity CLI（<code>agy</code>）并登录 Google 账号；不用时可留空，派活会自动跳过</span>
+        <button type="button" data-copy="agy" aria-label="复制 Gemini 检测命令" title="复制检测命令 agy">复制命令</button>
+      </li>
+      <li class="d-row" data-agent="deepseek">
+        <span class="doctor-role">DeepSeek（后备）<span class="doctor-status"></span></span>
+        <span>安装 DeepSeek Harness（<code>dsh</code>）并配置 API Key；若只用 Codex/Claude 可暂不装</span>
+        <button type="button" data-copy="dsh" aria-label="复制 DeepSeek 检测命令" title="复制检测命令 dsh">复制命令</button>
+      </li>
+      <li class="d-row" data-agent="git">
+        <span class="doctor-role">git（代码审查需要）<span class="doctor-status"></span></span>
+        <span><code>winget install --id Git.Git -e</code> · 安装后重启终端，再点「重新检测」</span>
+        <button type="button" data-copy="winget install --id Git.Git -e" aria-label="复制 git 安装命令">复制命令</button>
+      </li>
+    </ul>
+    <p>只装其中 1~2 个也能正常用。装完后点「重新检测」，对应角色会自动加入分道。</p>
+    <p class="doctor-other" hidden></p>
+  </div>
+</section>
 
 <main class="stage" id="stage">
   <div class="character-deck" id="character-deck">
@@ -756,6 +818,30 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   <svg id="flow" viewBox="0 0 1200 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="协作流转"></svg>
 </section>
 
+<section class="first-run" id="first-run" aria-labelledby="first-run-title" hidden>
+  <h2 id="first-run-title">指挥台已就位，来跑第一次试音 (ง •̀_•́)ง</h2>
+  <ol>
+    <li>
+      <h3>3 秒无消耗试音</h3>
+      <p>看角色从「工作中」切到「交付」，并在事件流里查看试音记录。</p>
+      <button class="btn-primary" id="first-run-selftest" type="button">跑一次连通试音</button>
+    </li>
+    <li>
+      <h3>开始真正的 AI 协作</h3>
+      <p>在项目目录打开终端运行 <code>claude</code>，直接说你的需求——<code>CLAUDE.md</code> 已自动写好分工，Claude 会自己调用 <code>orch plan</code> 和 <code>orch dispatch</code>。</p>
+      <div class="first-run-actions">
+        <button id="first-run-copy" type="button">复制启动命令</button>
+        <button id="first-run-reveal" type="button" hidden>打开项目目录</button>
+      </div>
+    </li>
+    <li>
+      <h3>自定义成员</h3>
+      <p>想换模型或增删角色，直接编辑项目里的 <code>agents.toml</code>。</p>
+      <button id="first-run-config" type="button" hidden>打开 agents.toml</button>
+    </li>
+  </ol>
+</section>
+
 <div class="workspace">
   <div class="lanes" id="lanes"></div>
   <aside class="events-panel glass">
@@ -801,11 +887,14 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
 
 <div class="welcome" id="welcome" hidden>
   <div class="welcome-inner">
-    <div class="welcome-mark">orch</div>
+    <div class="welcome-mark"><img src="/assets/brand/icon-256.png" alt="orch" width="64" height="64" hidden onload="this.hidden=false" onerror="this.hidden=true"><span>orch</span></div>
     <h1>选一个项目目录，开始指挥</h1>
-    <p class="welcome-sub" id="welcome-sub">打开已有 agents.toml 的仓库，或选一个新目录当场初始化。</p>
-    <button class="btn-primary" id="welcome-pick" type="button">选择项目目录</button>
-    <button class="ghost" id="welcome-copy" type="button" hidden>复制命令</button>
+    <p class="welcome-sub" id="welcome-sub">打开已有 agents.toml 的仓库，或选一个新目录当场初始化。还没配置 AI 工具？可以先打开内置示例逛一圈。</p>
+    <div class="welcome-actions">
+      <button class="btn-primary" id="welcome-pick" type="button" hidden>选择项目目录</button>
+      <button id="welcome-demo" type="button">打开示例项目（免配置试音）</button>
+    </div>
+    <button class="ghost" id="welcome-copy" type="button" title="orch init &amp;&amp; orch dashboard" hidden>复制初始化命令</button>
     <div class="recent" id="welcome-recent"></div>
   </div>
 </div>
@@ -921,6 +1010,7 @@ let rafId = 0, reduced = false, logSeq = 0;
 let runtime = null, projects = [], lockedId = null, pendingInitPath = "";
 let desktopUI = false, clientId = "", booting = false, pollBusy = false, pollAgain = false;
 let projectsLoaded = 0, doctorDismissed = false, portNoticeShown = false, portNoticeUntil = 0, doctorAt = 0;
+let doctorSeq = 0, selftestProject = "";
 let paletteOpen = false, paletteSel = 0, paletteRows = [];
 let followTimer = 0, followPrevId = null, toastTimer = 0, popTimer = 0, suppressFollowOnce = false;
 let lastSwitchId;  // undefined = 还没轮询过（首次加载时已有的切换记录不提示）
@@ -968,7 +1058,7 @@ async function req(path, opts) {
   }
   const res = await fetch(path, {
     method, headers, cache: "no-store",
-    body: opts && opts.body != null ? JSON.stringify(opts.body) : undefined
+    body: method === "GET" ? undefined : JSON.stringify(opts?.body ?? {})
   });
   let data = null;
   try { data = await res.json(); } catch (e) { data = null; }
@@ -1831,16 +1921,25 @@ function appendLog(text) {
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
+    return true;
   } catch (e) {
+    const focused = document.activeElement;
     const ta = document.createElement("textarea");
     ta.value = text;
+    ta.readOnly = true;
     ta.style.position = "fixed";
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand("copy"); } catch (err) {}
-    ta.remove();
+    try { return document.execCommand("copy"); } catch (err) { return false; }
+    finally {
+      ta.remove();
+      focused?.focus({preventScroll:true});
+    }
   }
+}
+async function copyCommand(command) {
+  showToast(await copyText(command) ? "已复制命令" : "复制失败，请重试");
 }
 $("d-copy").onclick = async () => {
   const text = tab === "log" ? logText : $("d-body").textContent;
@@ -1865,9 +1964,8 @@ $("d-stop").onclick = async () => {
     stopBusy = true; stopUntil = 0;
     btn.textContent = "正在中止…";
     try {
-      await fetch("/api/stop?id=" + encodeURIComponent(r.id) +
-    (lockedId ? "&project=" + encodeURIComponent(lockedId) : ""),
-    {method:"POST", headers:{"X-Orch":"1", "X-Orch-Client":clientHeader()}});
+      await req("/api/stop?id=" + encodeURIComponent(r.id) +
+        (lockedId ? "&project=" + encodeURIComponent(lockedId) : ""), {method:"POST"});
     } catch (e) {}
     setTimeout(() => {
       stopBusy = false;
@@ -1929,6 +2027,7 @@ function applyRuntime() {
   setPin(!!(runtime.window && runtime.window.pinned));
   $("welcome-pick").hidden = !desktopUI;
   syncWelcomeCopy();
+  $("first-run-reveal").hidden = $("first-run-config").hidden = !desktopUI;
   $("palette-open").hidden = !desktopUI;
   $("palette-hint").hidden = desktopUI;
   $("close-desc").textContent = "收进系统托盘后，127.0.0.1:" + (runtime.port || 8765) +
@@ -1963,25 +2062,7 @@ async function loadProjects() {
   if (paletteOpen) renderPalette();
 }
 function syncWelcomeCopy() {
-  const sub = $("welcome-sub"), copy = $("welcome-copy");
-  if (!sub || !copy) return;
-  if (desktopUI) {
-    sub.textContent = "打开已有 agents.toml 的仓库，或选一个新目录当场初始化。";
-    copy.hidden = true;
-    return;
-  }
-  if (!projectsLoaded) {
-    sub.textContent = "正在读取最近项目……";
-    copy.hidden = true;
-    return;
-  }
-  if (projects.length) {
-    sub.textContent = "从下方最近项目切换，或用桌面版打开新目录。";
-    copy.hidden = true;
-  } else {
-    sub.textContent = "还没有最近项目。在项目目录运行 orch init 与 orch dashboard，或在桌面版里选择目录。";
-    copy.hidden = false;
-  }
+  $("welcome-copy").hidden = desktopUI || !projectsLoaded || !!projects.length;
 }
 function renderWelcomeRecent() {
   syncWelcomeCopy();
@@ -2013,6 +2094,9 @@ function showWelcome() {
     $("proj").classList.remove("locked");
   }
   $("doctor-bar").hidden = true;
+  $("first-run").hidden = true;
+  setDoctorDetail(false);
+  doctorAt = 0;
   if (!already) renderWelcomeRecent();
   if (!projectsLoaded) loadProjects();
 }
@@ -2033,6 +2117,10 @@ function actionButton(text, fn, primary) {
 }
 function showState(kind, ap, detail) {
   hideWelcome();
+  $("first-run").hidden = true;
+  $("doctor-bar").hidden = true;
+  setDoctorDetail(false);
+  doctorAt = 0;
   const project = ap || activeProject() || {};
   let titleText = "", descText = "";
   if (kind === "config") {
@@ -2259,10 +2347,7 @@ async function switchProject(path) {
   if (!r) { showToast("切换失败，请确认指挥台仍在运行"); return; }
   const data = r.data || {};
   if (data.ok) {
-    if (lockedId) clearLock(true);
-    closePalette();
-    suppressFollowOnce = true;
-    await boot();
+    await finishProjectSwitch();
     return;
   }
   if (data.needs_init) {
@@ -2272,6 +2357,54 @@ async function switchProject(path) {
   }
   if (data.error === "not_found") showToast("找不到这个目录，可能已被移动或删除");
   else showToast("切换失败，请重试");
+}
+async function finishProjectSwitch() {
+  if (lockedId) clearLock(true);
+  closePalette();
+  suppressFollowOnce = true;
+  await boot();
+}
+async function openDemo() {
+  const btn = $("welcome-demo");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "正在打开示例项目…";
+  try {
+    const {ok, data} = await req("/api/projects/demo", {method:"POST", body:{}});
+    if (!ok || !data?.ok) throw new Error("demo");
+    await finishProjectSwitch();
+  } catch (e) {
+    showToast("打开示例项目失败，请重试");
+  } finally {
+    btn.textContent = "打开示例项目（免配置试音）";
+    btn.disabled = false;
+  }
+}
+function renderFirstRun() {
+  $("first-run").hidden = !state.projectId || state.runs.length > 0;
+  if (selftestProject === state.projectId && state.runs.some(run => run.agent === "selftest")) {
+    selftestProject = "";
+  }
+  const btn = $("first-run-selftest");
+  btn.disabled = !!selftestProject && selftestProject === state.projectId;
+  btn.textContent = btn.disabled ? "正在启动试音…" : "跑一次连通试音";
+}
+async function startSelftest() {
+  const project = state.projectId;
+  if (!project || $("first-run").hidden || selftestProject === project) return;
+  selftestProject = project;
+  renderFirstRun();
+  try {
+    const {ok, data} = await req("/api/selftest", {method:"POST", body:{project}});
+    if (!ok || !data?.ok || typeof data.id !== "string" || !data.id) throw new Error("selftest");
+    await poll(true);
+  } catch (e) {
+    if (selftestProject === project) selftestProject = "";
+    if (state.projectId === project && !$("first-run").hidden) {
+      renderFirstRun();
+      showToast("启动试音失败，请重试");
+    }
+  }
 }
 async function openOtherDir() {
   const path = await callDesk("pick_folder");
@@ -2347,44 +2480,57 @@ async function copyAddress() {
   setTimeout(() => { btn.textContent = "复制地址"; }, 1500);
 }
 async function loadDoctor() {
-  if (doctorDismissed) { $("doctor-bar").hidden = true; return {missing: []}; }
-  const suffix = lockedId ? "?project=" + encodeURIComponent(lockedId) : "";
-  let r = null;
-  try { r = await req("/api/doctor" + suffix); } catch (e) { return null; }
-  if (!r.ok || !r.data) return null;
-  const report = r.data;
+  const project = state.projectId, seq = ++doctorSeq;
+  if (doctorDismissed || !project) return;
+  let r;
+  try { r = await req("/api/doctor?project=" + encodeURIComponent(project)); } catch (e) {}
+  if (seq !== doctorSeq || state.projectId !== project || doctorDismissed ||
+      !$("welcome").hidden || !$("state-card").hidden) return;
+  if (!r?.ok || !Array.isArray(r.data?.agents)) return null;
+  const {agents, git} = r.data;
+  const byName = new Map(agents.map(agent => [agent.name, agent]));
+  const roles = [
+    ["claude", "Claude", ["claude", "claude-review"]],
+    ["codex", "ChatGPT", ["codex", "chatgpt"]],
+    ["gemini", "Gemini", ["gemini"]],
+    ["deepseek", "DeepSeek", ["deepseek"]],
+  ];
   const missing = [];
-  for (const agent of report.agents || []) {
-    if (!agent.ok) missing.push(agent.missing || agent.name);
+  const covered = new Set();
+  for (const [key, label, names] of roles) {
+    const agent = names.map(name => byName.get(name)).find(Boolean);
+    if (agent) covered.add(agent.name);
+    setDoctorStatus(key, !!agent?.ok);
+    if (!agent?.ok) missing.push(label);
   }
-  if (report.git && report.git.ok === false) missing.push("git");
-  const unique = [...new Set(missing)];
-  if (!unique.length) {
-    $("doctor-bar").hidden = true;
-    setDoctorDetail(false);
-    return {missing: []};
+  setDoctorStatus("git", !!git?.ok);
+  const total = roles.length, ready = total - missing.length;
+  let summary = "已有 " + ready + " / " + total + " 位角色就位";
+  if (!ready) {
+    summary = "还没有检测到 AI 命令行工具。你可以先点「试音」体验指挥台，再按指引安装想用的工具";
+  } else if (missing.length) {
+    summary += "；缺少 " + missing.join("、") + "（分道派活会自动跳过未安装的角色）";
   }
-  $("doctor-text").textContent = "缺少 " + unique.length + " 个依赖命令（" + unique.join("、") +
-    "），相关 agent 暂时无法派活";
-  const rows = [];
-  for (const agent of report.agents || []) {
-    if (agent.ok) continue;
-    const cmd = agent.missing || "";
-    rows.push('<div class="d-row"><b>' + esc(agent.name) + '</b><span>' +
-      (cmd ? '未找到命令 <code>' + esc(cmd) + '</code>' : '未在 PATH 中找到') + '</span></div>');
-  }
-  if (report.git && report.git.ok === false) {
-    rows.push('<div class="d-row"><b>git</b><span>未在 PATH 中找到</span></div>');
-  }
-  rows.push('<div class="d-row" style="margin-top:8px;color:var(--muted)">把这些命令装好并放进 PATH，然后点「重新检测」。</div>');
-  $("doctor-detail").innerHTML = rows.join("");
+  if ($("doctor-text").textContent !== summary) $("doctor-text").textContent = summary;
+  const coveredCommands = new Set(agents.filter(agent => covered.has(agent.name)).map(agent => agent.missing));
+  const other = agents.filter(agent => !agent.ok && !covered.has(agent.name) && !coveredCommands.has(agent.missing));
+  const extra = [...new Set(other.map(agent => agent.missing || agent.name))];
+  const note = $("doctor-detail").querySelector(".doctor-other");
+  note.textContent = extra.length ? "其他项目命令未找到：" + extra.join("、") : "";
+  note.hidden = !extra.length;
   $("doctor-bar").hidden = false;
-  return {missing: unique};
+  return {missing: [...missing, ...extra, ...(git?.ok ? [] : ["git"])]};
+}
+function setDoctorStatus(key, ready) {
+  const status = $("doctor-detail").querySelector('[data-agent="' + key + '"] .doctor-status');
+  status.textContent = ready ? "已就位" : "未安装";
+  status.toggleAttribute("data-ready", ready);
 }
 function setDoctorDetail(open) {
-  $("doctor-detail").hidden = !open;
+  const detail = $("doctor-detail");
+  detail.hidden = !open;
   const btn = $("doctor-more");
-  btn.textContent = open ? "收起指引" : "查看指引";
+  btn.textContent = open ? "收起指引" : "查看安装指引";
   btn.setAttribute("aria-expanded", open ? "true" : "false");
 }
 function showCloseDialog() {
@@ -3035,9 +3181,16 @@ function bindHistory() {
 function bindShellUI() {
   $("proj").onclick = togglePalette;
   $("welcome-pick").onclick = openOtherDir;
-  $("welcome-copy").onclick = async () => {
-    await copyText("orch init && orch dashboard");
-    showToast("已复制命令");
+  $("welcome-demo").onclick = openDemo;
+  $("welcome-copy").onclick = () => copyCommand("orch init && orch dashboard");
+  $("first-run-selftest").onclick = startSelftest;
+  $("first-run-copy").onclick = () => copyCommand('cd /d "' + state.projectPath + '" && claude');
+  $("first-run-reveal").onclick = async () => {
+    if (!await callDesk("reveal", state.projectPath)) showToast("打开项目目录失败，请确认目录仍存在");
+  };
+  $("first-run-config").onclick = async () => {
+    const path = state.projectPath.replace(/[\\/]+$/, "") + "\\agents.toml";
+    if (!await callDesk("open_file", path)) showToast("打开 agents.toml 失败，请确认文件仍存在");
   };
   $("palette-open").onclick = openOtherDir;
   $("palette-clean").onclick = cleanInvalid;
@@ -3087,18 +3240,21 @@ function bindShellUI() {
   };
   $("follow-lock").onclick = () => lockTo(followPrevId);
   $("doctor-more").onclick = () => setDoctorDetail($("doctor-detail").hidden);
+  $("doctor-detail").querySelectorAll("button[data-copy]").forEach(btn => {
+    btn.onclick = () => copyCommand(btn.dataset.copy);
+  });
   $("doctor-recheck").onclick = async () => {
     const btn = $("doctor-recheck");
-    if (btn.dataset.busy === "1") return;
-    btn.dataset.busy = "1";
+    btn.disabled = true;
     btn.textContent = "检测中…";
     doctorDismissed = false;
-    const started = Date.now();
+    const started = doctorAt = Date.now();
     const res = await loadDoctor();
     const rest = 220 - (Date.now() - started);
     if (rest > 0) await new Promise(resolve => setTimeout(resolve, rest));
     btn.textContent = "重新检测";
-    delete btn.dataset.busy;
+    btn.disabled = false;
+    if (res === undefined) return;
     if (!res) { showToast("检测失败，请确认指挥台仍在运行"); return; }
     const n = res.missing.length;
     showToast(n ? "检测完成，仍缺少 " + n + " 个依赖命令" : "环境检测通过，所有依赖命令均已就绪");
@@ -3138,7 +3294,12 @@ function bindShellUI() {
       if (deckTrigger) { closeCharacterDeck(true); return; }
       if (paletteOpen) { ev.preventDefault(); closePalette(); return; }
       if (!$("screen-pop").hidden) { closeScreenPop(); return; }
-      if (!$("doctor-detail").hidden) { setDoctorDetail(false); return; }
+    if (!$("doctor-detail").hidden) {
+      const focusedInGuide = $("doctor-detail").contains(document.activeElement);
+      setDoctorDetail(false);
+      if (focusedInGuide) $("doctor-more").focus();
+      return;
+    }
       if (sel) closeDrawer();
     }
   });
@@ -3173,6 +3334,7 @@ function apply(data) {
   if (sel && !curRun()) closeDrawer();
   renderTop();
   renderLanes();
+  renderFirstRun();
   renderCharacters(projectChanged);
   renderEvents();
   renderFlow();
@@ -3236,6 +3398,8 @@ async function poll(refresh = false) {
     if (sel) closeDrawer();
     doctorDismissed = false;
     doctorAt = 0;
+    $("doctor-bar").hidden = true;
+    setDoctorDetail(false);
   }
   hideState();
   hideWelcome();
