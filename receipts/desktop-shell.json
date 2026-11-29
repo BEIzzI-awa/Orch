@@ -1,0 +1,11 @@
+{
+  "task": "tasks/desktop-shell.md",
+  "status": "done",
+  "files_changed": ["desktop.py", "dashboard.html", "receipts/desktop-shell.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_desktop_shell -v; python -m unittest tests.test_dashboard -v; python desktop.py --smoke --root .; python -c \"import desktop\"",
+    "passed": true,
+    "summary": "desktop shell 11/11 OK（含 SmokeTest，--smoke 返回 http://127.0.0.1:8766/，退出 0）；dashboard 18/18 OK；import desktop 约 0.16s 返回、无窗口副作用；node --check 通过，HTML 无重复 id / 无未闭合标签 / 无 http(s) 链接。"
+  },
+  "notes": "按 final §2/§4/§5 实现。desktop.py：pywebview EdgeChromium 窗口、DWM 深色标题栏、1280x820/最小 960x640、几何持久化与多屏 clamp、pystray 四态图标与工具提示、单实例 mutex + instance.json + 唤回、三种通知（plan done / review verdict / failed|lost，handed_to 静默、seen 去重）、关闭行为（ask/tray/quit）、js_api（pick_folder/open_in_browser/copy_url/reveal/open_file/close_choice/quit/toggle_pin）、--smoke。dashboard.html：项目胶囊 + Ctrl+K 面板（固定/失效/清理/打开其他目录）、副屏胶囊 + 200ms 浮层、置顶、跟随/锁定、欢迎页、初始化确认卡、关闭偏好弹窗、退出确认、环境体检条、错误/空状态、window.orchDesk={askClose,askQuit}。文案按 Gemini §2.3；未改 orch.py。偏差/未做：命令面板占位改为「搜索最近项目……」，欢迎页无拖放区，未做雷达条/开机自启/通知点击进抽屉（派活单明确排除）；无真实 GUI 视觉验证——本沙箱内 pywebview/pythonnet 与 Chromium 均无法启动（拒绝访问），只做了 DOM/JS 静态校验。测试环境说明：DSH workspace-write 令牌无法写入 Python 3.13 tempfile 生成的 0700 临时目录，故两套 unittest 通过 os.mkdir 模式兼容 shim + TEMP 指向 .tmp-test 运行；tests.test_dashboard 还需 ORCH_APP_DIR 指向工作区内（默认 AppState() 会写 %LOCALAPPDATA%\\orch，属后端行为，未改后端）。"
+}

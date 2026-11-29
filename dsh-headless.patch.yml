@@ -1,0 +1,20 @@
+# orch 调用 DeepSeek (dsh headless) 时叠加的省 token 配置，通过 agents.toml 里的 --patch 加载。
+# 只影响 orch 派出去的任务，不改 ~/.dsh/profiles/headless 本身。
+# 检查是否生效：dsh --profile headless --patch dsh-headless.patch.yml --dump-config
+#
+# 为什么：dsh 每走一步都把整段上下文重发一遍。默认压缩阈值是窗口的 80%（约 838k），
+# 2026-11-25 的教材任务上下文涨到 300~450k 都没触发压缩，27 个任务烧了约 12 亿 token。
+
+# 上下文到 ~15 万就压缩，保留最近 4 万原文；其余换成摘要。
+- id: compaction-basic
+  config:
+    thresholdRatio: 0.15
+    retainTokens: 40000
+
+# 模型和 reasoning effort 不在这里改，沿用 ~/.dsh/profiles/headless 的设置
+# （deepseek-flash 只支持 off/low/high/max；花费主要在重发的上下文，输出只占 0.5%，降 effort 省不了多少）。
+
+# 单次工具输出超过约 6000 token 就落到文件里，只把摘要放进上下文（默认 12500）。
+- id: spill-policy
+  config:
+    maxInlineTokens: 6000

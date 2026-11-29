@@ -5,3 +5,9 @@ __pycache__/
 .acltest*/
 setup-log.txt
 test-log.txt
+build/*.ico
+build/__pycache__/
+build/orch/
+dist/
+.tmp-test/
+.tmp-run/

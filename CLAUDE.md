@@ -4,7 +4,8 @@
 分工：
 - **Claude（总指挥）**：搭大框架，负责审美和设计，定接口和验收标准，最后验收。
 - **Gemini（副指挥）**：提供设计灵感、润色文案，独立出一份并列方案；参与验收。
-- **DeepSeek（执行）**：干成块的活，**前端也归它**。
+- **ChatGPT / Codex（执行·优先）**：gpt-6.2-sol，用用户的 ChatGPT 账号额度，**前端和后端都优先给它**。
+- **DeepSeek（执行·后备）**：Codex 额度不够时接手（前端、后端都一样）。
 - **用户（裁定）**：在 Claude 和 Gemini 的两份方案里拍板。
 
 其他 agent 都通过 `python orch.py ...` 调用（在项目根目录执行）。
@@ -17,17 +18,26 @@
 3. 把两份整理成 `plans/<日期>-options.md`：方案 A（Claude）和方案 B（Gemini）并排对比，
    列出关键差异和各自的取舍，可以附 Claude 的推荐。然后**停下来，等用户裁定**（不要自己合并）。
 4. 裁定后，Claude 写定设计规范、接口和验收标准（能自动化的先写成会失败的测试），
-   照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`。
-5. `python orch.py dispatch tasks/<名字>.md --bg`（默认派给 DeepSeek，前端和后端都给它），再 `python orch.py wait <id>`。
+   照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`，开头写明 `类型：后端` 或 `类型：前端`。
+5. `python orch.py dispatch tasks/<名字>.md --bg`，再 `python orch.py wait <id>`。按 `agents.toml` 的 `[settings.lanes]` 分道：
+   前端、后端、没写类型的都是 Codex 优先；Codex 额度用完（派活前探测到，或运行中报额度错误）自动交给 DeepSeek 接着做，`wait` 会跟到接手的任务。
+   前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。
 6. 验收（两人一起）：
    - Claude：读 `receipts/<名字>.json` 和 `git diff`，跑测试，截图看视觉效果。
    - Gemini：`python orch.py run gemini -f <验收说明> --out reviews/<日期>-<名字>-gemini.md --title "验收：交互和文案"`。
-   - 有问题就补充派活单，重新 dispatch 给 DeepSeek。
-7. 通过后开 PR，运行 `python orch.py review` 做代码审查（每个分支最多 2 轮），处理意见后合并。
+   - 有问题就补充派活单，重新 dispatch（照样按类型分道）。
+7. 通过后开 PR，运行 `python orch.py review` 做代码审查（默认由 Claude Opus 5 只读审查，每个分支最多 2 轮），处理意见后合并。
+
+### 共享设计规范
+- skills 放在本机共享库 `D:/Agents/skills/`（各 agent 都已链接，说明见库里的 `README.md`）。设计入口：`D:/Agents/skills/design/SKILL.md`（审美立场、场景路由、索引）。做界面、视觉、动效、视频、图表、文案前，三方都先读它；作曲、配乐、音效、代码生成音乐先读 `D:/Agents/skills/music/SKILL.md`。
+- Claude 写方案、派活单时注明用哪几个 skill；验收时对照 `D:/Agents/skills/design/review-checklist.md`，Gemini 的验收说明也附上这份清单。
+- `agents.toml` 里的 `skills_index` 让 orch 在 plan/dispatch/run 时自动提醒 agent 去读（`run --no-skills` 可关）。
+- 规范要改由 Claude 改（直接改 D 盘库里的文件），并在 `design/SKILL.md` 末尾记一行变更；新增或改名 skill 后运行 `powershell -ExecutionPolicy Bypass -File D:\Agents\link-skills.ps1`。
 
 ### 规则
 - 长任务一律加 `--bg`，然后用 `wait`（单次最多等 9 分钟，没结束就再 wait 一次）。
-- DeepSeek 不可用（`orch doctor` 报 ✗）时，先告诉用户，经同意才改派给别人。
+- DeepSeek 或 Codex 不可用（`orch doctor` 报 ✗）时，先告诉用户，经同意才改派给别人。额度不够引起的 Codex → DeepSeek 自动交接不用问。
 - 不要把 API key、密码写进派活单、方案或 prompt。
+- 省 DeepSeek token：一张派活单只交一件成块的东西（如一章），别串好几件；同一批并发不超过 3 个；范例给片段或要点，别让它整读长文件。orch 已自动附加省 token 规矩，并用 `dsh-headless.patch.yml` 提早压缩上下文。
 - `python orch.py status` 看所有任务；`python orch.py logs <id>` 看某个 agent 的完整输出。
 <!-- orch:end -->

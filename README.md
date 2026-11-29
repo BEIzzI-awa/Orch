@@ -70,7 +70,7 @@ python orch.py dashboard # 打开看板（会自动开浏览器），这个窗�
 | `python orch.py plan "需求" --bg` | 让 Gemini 独立出方案，输出到 `plans/` |
 | `python orch.py run gemini -f 设计稿.md --out plans/ux.md` | 通用调用（这里是审交互和文案） |
 | `python orch.py dispatch tasks/xxx.md` | 把派活单发给 DeepSeek（默认后台），回执写到 `receipts/xxx.json` |
-| `python orch.py review` | 让 DeepSeek 审查当前分支相对 main 的改动（每个分支最多 2 轮） |
+| `python orch.py review` | 让 Claude（Opus 5，只读）审查当前分支相对 main 的改动（每个分支最多 2 轮） |
 | `python orch.py status` | 列出最近的任务 |
 | `python orch.py logs <id> -f` | 实时跟踪某个任务的输出 |
 | `python orch.py wait <id>` | 等任务结束（默认最多 9 分钟） |

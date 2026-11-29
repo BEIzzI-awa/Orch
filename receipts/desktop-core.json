@@ -1,0 +1,11 @@
+{
+  "task": "tasks/desktop-core.md",
+  "status": "partial",
+  "files_changed": ["orch.py", "receipts/desktop-core.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_desktop_core -v; python -m unittest discover tests; python orch.py doctor; python orch.py status",
+    "passed": false,
+    "summary": "桌面后端 31 项通过，doctor 和 status 均退出 0。全量发现 94 项，仓库自带 ffmpeg.exe 以 0xC0000142 退出，音频测试有 4 项失败；桌面外壳的托盘测试因缺少 Pillow 出错。补验时用本机可运行的 FFmpeg，排除桌面外壳后 83 项全部通过。"
+  },
+  "notes": "§3 后端实现已完成。用临时项目实测了 CLI 复用服务、跨进程登记项目并保持当前选择、源码 worker、按项目读取日志和停止接口、恢复项目及 --desktop 参数转交。打包命令构造由单元测试覆盖。验收用本机 Python 3.12 的临时副本，doctor 如实报告当前验证环境缺少的 agent CLI。运行 status 时，原有状态校验把两条后台任务记录标为了 lost。回执为 partial，因为原样全量命令受 FFmpeg 启动故障影响。"
+}

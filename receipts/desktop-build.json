@@ -1,0 +1,18 @@
+{
+  "task": "tasks/desktop-build.md",
+  "status": "partial",
+  "files_changed": [
+    ".gitignore",
+    "build.ps1",
+    "build/gen_icon.py",
+    "build/orch.spec",
+    "build/installer.iss",
+    "receipts/desktop-build.json"
+  ],
+  "tests": {
+    "command": "powershell -ExecutionPolicy Bypass -File build.ps1",
+    "passed": false,
+    "summary": "PowerShell 脚本语法、外部命令退出码传播、模拟冒烟成功与失败路径、临时目录清理、环境变量恢复及 Git 忽略规则已检查。实际 build.ps1 退出 1，指定 Python 3.13 在沙箱中启动即报 Access is denied。直接调用同一解释器生成 ICO、运行 unittest 也在启动时被拒绝。"
+  },
+  "notes": "主控需在本机用指定解释器重跑 build.ps1 和 unittest。当前未生成 ICO、两个 EXE、便携 ZIP 或安装包，未测量实际启动时间。沙箱可见的 PATH 和两个指定位置都未找到 ISCC.exe。源码静态检查发现 orch.py:1092 的后台任务提示硬编码了 python orch.py logs/wait，建议主控按 is_frozen() 选择命令前缀。冒烟按派活单保留 run echoer --bg x 的参数顺序。如果解释器恰为 Python 3.13.0，该顺序受 CPython gh-59317 影响，修复已进入 3.13.1。"
+}
