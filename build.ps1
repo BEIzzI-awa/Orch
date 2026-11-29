@@ -45,6 +45,16 @@ function Invoke-SmokeTest([string]$Bundle) {
             throw "打包产物缺少 $file"
         }
     }
+    # 四位角色 × 四种状态的立绘
+    foreach ($character in @('claude', 'gemini', 'chatgpt', 'deepseek')) {
+        foreach ($state in @('idle', 'working', 'done', 'failed')) {
+            $sprite = Join-Path $Bundle "_internal\assets\characters\$character\$state.webp"
+            if (-not (Test-Path -LiteralPath $sprite -PathType Leaf)) {
+                throw "打包产物缺少立绘 $sprite"
+            }
+        }
+    }
+    Write-Host '通过  16 张立绘都在包里'
 
     $tempRoot = (Resolve-Path -LiteralPath $env:TEMP).ProviderPath
     $smokeDir = Join-Path $tempRoot ("Orch-Build-" + [Guid]::NewGuid().ToString('N'))
