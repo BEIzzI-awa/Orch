@@ -12,3 +12,5 @@ dist/
 .tmp-test/
 .tmp-run/
 assets/characters/raw/
+presentations/
+ppt-template/
