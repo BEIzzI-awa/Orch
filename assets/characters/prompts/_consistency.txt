@@ -1,0 +1,2 @@
+
+CONSISTENCY (STRICT): the second attached image is this character's approved idle portrait. Recreate the same character as faithfully as possible: match its exact camera zoom, head size, head position, eye height, body direction, lineart thickness and coloring, so the two sprites align pixel-for-pixel when swapped. Change ONLY the expression, hands, props and effects described below. Same outfit, same hairstyle, same transparent background.

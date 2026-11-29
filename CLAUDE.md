@@ -4,8 +4,8 @@
 分工：
 - **Claude（总指挥）**：搭大框架，负责审美和设计，定接口和验收标准，最后验收。
 - **Gemini（副指挥）**：提供设计灵感、润色文案，独立出一份并列方案；参与验收。
-- **ChatGPT / Codex（执行·优先）**：gpt-6.2-sol，用用户的 ChatGPT 账号额度，**前端和后端都优先给它**。
-- **DeepSeek（执行·后备）**：Codex 额度不够时接手（前端、后端都一样）。
+- **ChatGPT / Codex（执行·优先）**：gpt-6.2-sol，用用户的 ChatGPT 账号额度，**所有派活都优先给它**。
+- **Codex 额度不够时的分工**：Claude 负责大方向决定和复杂逻辑的编程（自己做，不派活）；Gemini 和 DeepSeek 负责上网查询调研（并行各做一份）；DeepSeek 负责重复性、逻辑简单的代码。
 - **用户（裁定）**：在 Claude 和 Gemini 的两份方案里拍板。
 
 其他 agent 都通过 `python orch.py ...` 调用（在项目根目录执行）。
@@ -18,9 +18,9 @@
 3. 把两份整理成 `plans/<日期>-options.md`：方案 A（Claude）和方案 B（Gemini）并排对比，
    列出关键差异和各自的取舍，可以附 Claude 的推荐。然后**停下来，等用户裁定**（不要自己合并）。
 4. 裁定后，Claude 写定设计规范、接口和验收标准（能自动化的先写成会失败的测试），
-   照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`，开头写明 `类型：后端` 或 `类型：前端`。
+   照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`，开头写明 `类型：复杂`、`类型：简单` 或 `类型：调研`。
 5. `python orch.py dispatch tasks/<名字>.md --bg`，再 `python orch.py wait <id>`。按 `agents.toml` 的 `[settings.lanes]` 分道：
-   前端、后端、没写类型的都是 Codex 优先；Codex 额度用完（派活前探测到，或运行中报额度错误）自动交给 DeepSeek 接着做，`wait` 会跟到接手的任务。
+   三种类型都是 Codex 优先；Codex 额度用完（派活前探测到，或运行中报额度错误）时：简单 → 自动交给 DeepSeek；调研 → 自动交给 Gemini 和 DeepSeek 并行（结果在 `research/<单名>-<agent>.md`，回执 `receipts/<单名>.<agent>.json`，由 Claude 对照合并）；复杂 → `dispatch` 退出码 4 / `wait` 显示「交还主控」，**Claude 直接在自己的会话里做**。`wait` 会跟到接手的任务。
    前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。
 6. 验收（两人一起）：
    - Claude：读 `receipts/<名字>.json` 和 `git diff`，跑测试，截图看视觉效果。

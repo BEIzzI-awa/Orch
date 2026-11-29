@@ -51,6 +51,13 @@ IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 ACTIVE = ("queued", "running")
+FINISHED = ("done", "failed", "stopped", "lost")
+CHARACTERS = {"claude": ["claude", "claude-review"], "chatgpt": ["codex", "chatgpt"],
+              "gemini": ["gemini"], "deepseek": ["deepseek"]}
+ARCHIVE_BATCH = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{3}")
+CHARACTER_ASSET = re.compile(
+    r"/assets/characters/(claude|chatgpt|gemini|deepseek)/(idle|working|done|failed)\.(webp|png)"
+)
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -279,6 +286,22 @@ def now_iso() -> str:
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+@contextmanager
+def _file_lock(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as lock:
+        if IS_WIN:
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # 关闭文件时释放锁
+
+
 def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
@@ -384,20 +407,9 @@ class AppState:
                 self.data[key] = value
         self._saved = copy.deepcopy(disk)
 
-    @contextmanager
     def _write_lock(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         # 别的 CLI / 看板进程也可能同时更新 state.json。
-        with self.path.with_suffix(".lock").open("a+b") as lock:
-            if IS_WIN:
-                import msvcrt
-
-                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lock, fcntl.LOCK_EX)
-            yield  # 关闭文件时释放锁
+        return _file_lock(self.path.with_suffix(".lock"))
 
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
@@ -710,6 +722,226 @@ class Ctx:
         return recs[:limit] if limit else recs
 
 
+# ───────────────────────── 历史归档 ─────────────────────────
+
+_HISTORY_PROTECTED = ("plans", "tasks", "receipts", "reviews")
+_HISTORY_RUN_FILE = re.compile(r"[\w-]+\.(json|prompt\.md|stop)")
+
+
+def _history_records(ctx: Ctx):
+    # list_runs 会对账并写回 lost，历史接口只读原始状态。
+    for path in ctx.runs.glob("*.json"):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict):
+            yield path, rec
+
+
+def history_counts(ctx) -> dict:
+    finished = active = 0
+    for _, rec in _history_records(ctx):
+        finished += rec.get("status") in FINISHED
+        active += rec.get("status") in ACTIVE
+    return {"finished": finished, "active": active}
+
+
+def _history_log(ctx: Ctx, value, *, follow_links: bool = False) -> Path | None:
+    if isinstance(value, str) and value:
+        try:
+            path = ctx.root / value
+            resolved = path.resolve()
+            if follow_links or resolved == Path(os.path.abspath(path)):
+                return resolved
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return None
+
+
+def _history_path_allowed(ctx: Ctx, path: Path, *, run_file: bool = False) -> bool:
+    try:
+        if not path.is_relative_to(ctx.root) or path.resolve() != path:
+            return False
+        if any(path.is_relative_to((ctx.root / name).resolve()) for name in _HISTORY_PROTECTED):
+            return False
+    except (OSError, RuntimeError, ValueError):
+        return False
+    rel = path.relative_to(ctx.root)
+    if not rel.parts or rel.parts[0].lower() in _HISTORY_PROTECTED:
+        return False
+    if path.is_relative_to(ctx.runs):
+        return run_file and path.parent == ctx.runs and bool(_HISTORY_RUN_FILE.fullmatch(path.name))
+    if path.is_relative_to(ctx.orch / "archive") or path == ctx.orch / "history.lock":
+        return False
+    return True
+
+
+def _archive_dir(ctx: Ctx) -> Path:
+    path = ctx.orch / "archive"
+    if path.resolve() != path:
+        raise OSError("归档目录指向了其他位置")
+    return path
+
+
+def _move_history_file(source: Path, target: Path) -> bool:
+    """搬文件时保留已有的同名目标。"""
+    if target.exists() or target.is_symlink():
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if IS_WIN:
+            source.rename(target)  # Windows 的 rename 不覆盖目标。
+        else:
+            os.link(source, target)
+            try:
+                source.unlink()
+            except OSError:
+                target.unlink()
+                raise
+    except FileExistsError:
+        return False
+    return True
+
+
+def clear_history(ctx) -> dict:
+    archive = _archive_dir(ctx)
+    with _file_lock(ctx.orch / "history.lock"):
+        records = list(_history_records(ctx))
+        active = sum(rec.get("status") in ACTIVE for _, rec in records)
+        protected_logs = set()
+        finished = []
+        for path, rec in records:
+            # worker 还要把后备任务的 ID 写回原记录。
+            handing_off = (rec.get("handed_to_agent") and not rec.get("handed_to")
+                           and rec.get("worker_pid") and pid_alive(rec["worker_pid"]))
+            if rec.get("status") in FINISHED and not handing_off:
+                finished.append((path, rec))
+            else:
+                protected_logs.add(_history_log(ctx, rec.get("log"), follow_links=True))
+
+        created = dt.datetime.now().astimezone()
+        while True:
+            batch = f"{created:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:3]}"
+            folder = archive / batch
+            try:
+                folder.mkdir(parents=True)
+                break
+            except FileExistsError:
+                continue
+
+        sources = {}
+        archived = 0
+        for path, rec in finished:
+            if path in protected_logs or not _history_path_allowed(ctx, path, run_file=True) or not path.is_file():
+                continue
+            log = _history_log(ctx, rec.get("log"))
+            if log and log not in protected_logs and _history_path_allowed(ctx, log) and log.is_file():
+                sources[log] = None
+            for suffix in (".prompt.md", ".stop"):
+                companion = path.with_suffix(suffix)
+                if (companion not in protected_logs and _history_path_allowed(ctx, companion, run_file=True)
+                        and companion.is_file()):
+                    sources[companion] = None
+            sources[path] = None
+            archived += 1
+
+        moves = [(path, folder / "files" / path.relative_to(ctx.root)) for path in sources]
+        manifest = {
+            "batch": batch, "created": created.isoformat(timespec="seconds"),
+            "items": [{"from": src.relative_to(ctx.root).as_posix(),
+                       "to": dst.relative_to(ctx.root).as_posix()} for src, dst in moves],
+        }
+        (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
+                                              encoding="utf-8")
+        moved = []
+        try:
+            for src, dst in moves:
+                if not _move_history_file(src, dst):
+                    raise FileExistsError(dst)
+                moved.append((src, dst))
+        except OSError:
+            # 先回滚能搬回的文件。若回滚受阻，清单仍可用来继续恢复。
+            for src, dst in reversed(moved):
+                try:
+                    _move_history_file(dst, src)
+                except OSError:
+                    pass
+            raise
+    prune_archive(ctx)
+    return {"ok": True, "archived": archived, "kept": active, "batch": batch}
+
+
+def _archive_manifest(folder: Path) -> dict | None:
+    path = folder / "manifest.json"
+    try:
+        if folder.resolve() != folder or path.resolve() != path:
+            return None
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if isinstance(manifest, dict) and manifest.get("batch") == folder.name:
+        return manifest
+    return None
+
+
+def restore_history(ctx, batch: str) -> dict:
+    missing = {"ok": False, "error": "not_found"}
+    if not isinstance(batch, str) or not ARCHIVE_BATCH.fullmatch(batch):
+        return missing
+    folder = _archive_dir(ctx) / batch
+    if not folder.is_dir():
+        return missing
+    with _file_lock(ctx.orch / "history.lock"):
+        manifest = _archive_manifest(folder)
+        if manifest is None or not isinstance(manifest.get("items"), list):
+            return missing
+        moves = []
+        for item in manifest["items"]:
+            if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("from", "to")):
+                return missing
+            rel, archived = Path(item["from"]), Path(item["to"])
+            if any(p.anchor or ".." in p.parts for p in (rel, archived)):
+                return missing
+            dest = ctx.root / rel
+            source = ctx.root / archived
+            if (not source.is_relative_to(folder) or source == folder / "manifest.json"
+                    or source.resolve() != source):
+                return missing
+            moves.append((source, dest))
+        restored = 0
+        remaining = False
+        for source, dest in moves:
+            if not source.is_file():
+                continue
+            if not _history_path_allowed(ctx, dest, run_file=True) or not _move_history_file(source, dest):
+                remaining = True
+            elif dest.parent == ctx.runs and dest.suffix == ".json":
+                restored += 1
+        if not remaining:
+            shutil.rmtree(folder)
+    return {"ok": True, "restored": restored}
+
+
+def prune_archive(ctx, days: int = 7) -> int:
+    archive = ctx.orch / "archive"
+    if not archive.is_dir() or archive.resolve() != archive:
+        return 0
+    cutoff = dt.datetime.now().astimezone() - dt.timedelta(days=days)
+    pruned = 0
+    with _file_lock(ctx.orch / "history.lock"):
+        for folder in archive.iterdir():
+            if not ARCHIVE_BATCH.fullmatch(folder.name) or not folder.is_dir():
+                continue
+            manifest = _archive_manifest(folder)
+            created = manifest.get("created") if manifest else None
+            stamp = _wf_dt(created, cutoff) if isinstance(created, str) else None
+            if stamp is not None and stamp < cutoff:
+                shutil.rmtree(folder)
+                pruned += 1
+    return pruned
+
+
 # ───────────────────────── 分道与额度 ─────────────────────────
 # 派活单按「类型」分道（lanes），每条道是一串 agent：排在前面的优先，
 # 额度不够（启动前探测到，或运行中报额度错误）时自动交给下一个。
@@ -718,7 +950,22 @@ class Ctx:
 QUOTA_PATTERN = (r"usage limit|usage_limit_reached|rate_limit_reached|hit your (?:usage )?limit"
                  r"|insufficient_quota|exceeded your (?:current )?quota|Insufficient Balance"
                  r"|Too Many Requests")
-LANE_WORDS = {"后端": "backend", "backend": "backend", "前端": "frontend", "frontend": "frontend"}
+LANE_WORDS = {"后端": "backend", "backend": "backend", "前端": "frontend", "frontend": "frontend",
+              "复杂": "complex", "complex": "complex", "简单": "simple", "simple": "simple",
+              "调研": "research", "research": "research"}
+# 分道里的特殊写法：
+#   "@commander"       交还主控（Claude 在自己的会话里做），不另起进程
+#   "gemini+deepseek"  几个 agent 并行各做一份（各写各的回执和产出）
+COMMANDER = "@commander"
+COMMANDER_LABEL = "主控 Claude"
+
+GROUP_NOTE = """\
+
+---
+## 并行分工（由 orch 自动附加）
+这张单同时交给了 <<ALL>>，各自独立完成，你是 <<ME>>。不要看、也不要改别人的产出。
+你的结果写到 `<<OUT>>`，回执写到上面「交付规则」里的路径。几份结果由主控对照合并。
+"""
 
 HANDOFF_NOTE = """\
 
@@ -730,8 +977,9 @@ HANDOFF_NOTE = """\
 
 
 def task_lane(body: str) -> str | None:
-    """从派活单里读「类型：后端 / 前端」。没写就返回 None。"""
-    m = re.search(r"^[-*\s]*类型\s*[:：]\s*\**\s*(后端|前端|backend|frontend)", body, re.M | re.I)
+    """从派活单里读「类型：复杂 / 简单 / 调研」（旧的「后端 / 前端」也认）。没写就返回 None。"""
+    m = re.search(r"^[-*\s]*类型\s*[:：]\s*\**\s*(后端|前端|复杂|简单|调研|backend|frontend|complex|simple|research)",
+                  body, re.M | re.I)
     return LANE_WORDS[m.group(1).lower()] if m else None
 
 
@@ -811,15 +1059,48 @@ def quota_block(ctx: "Ctx", agent: str, now: dt.datetime | None = None) -> str |
     return None
 
 
+def chain_members(item: str) -> list[str]:
+    """分道里的一项拆成真实的 agent 名：「a+b」→ [a, b]；「@commander」→ []。"""
+    if item == COMMANDER:
+        return []
+    return [x.strip() for x in str(item).split("+") if x.strip()]
+
+
 def pick_agent(ctx: "Ctx", chain: list[str]) -> tuple[str | None, list[str], list[str]]:
-    """按顺序选第一个额度够的 agent。返回 (选中的, 它后面剩下的, 跳过的原因)。"""
+    """按顺序选第一个额度够的一项。返回 (选中的, 它后面剩下的, 跳过的原因)。
+    「a+b」里只要有人额度够就选上（只留额度够的人）；「@commander」永远可选。"""
     skipped = []
-    for i, ag in enumerate(chain):
-        why = quota_block(ctx, ag)
-        if why is None:
-            return ag, chain[i + 1:], skipped
-        skipped.append(f"{ag}：{why}")
+    for i, item in enumerate(chain):
+        if item == COMMANDER:
+            return item, chain[i + 1:], skipped
+        ok = []
+        for ag in chain_members(item):
+            why = quota_block(ctx, ag)
+            if why is None:
+                ok.append(ag)
+            else:
+                skipped.append(f"{ag}：{why}")
+        if ok:
+            return "+".join(ok), chain[i + 1:], skipped
     return None, [], skipped
+
+
+def group_receipt(receipt_rel: str, agent: str) -> str:
+    p = Path(receipt_rel)
+    return str(p.with_name(f"{p.stem}.{agent}{p.suffix}")).replace("\\", "/")
+
+
+def group_out(task_rel: str | None, agent: str) -> str:
+    stem = Path(task_rel).stem if task_rel else "task"
+    return f"research/{stem}-{agent}.md"
+
+
+def group_prompt(prompt: str, receipt_rel: str | None, members: list[str], me: str,
+                 task_rel: str | None) -> str:
+    if receipt_rel:
+        prompt = prompt.replace(receipt_rel, group_receipt(receipt_rel, me))
+    return prompt + (GROUP_NOTE.replace("<<ALL>>", "、".join(members)).replace("<<ME>>", me)
+                     .replace("<<OUT>>", group_out(task_rel, me)))
 
 
 def quota_reset_time(ctx: "Ctx", agent: str) -> dt.datetime:
@@ -1016,16 +1297,44 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
             extra["quota_exhausted"] = True
             extra["error"] = f"{rec['agent']} 额度用完（预计 {until:%m-%d %H:%M} 恢复）"
             nxt, rest, skipped = pick_agent(ctx, list(rec.get("chain") or []))
-            if nxt:
+            if nxt == COMMANDER:
+                extra["handed_to_agent"] = COMMANDER_LABEL
+                extra["returned_to_commander"] = True
+                extra["error"] += "；按分工交还主控 Claude 自己做"
+            elif nxt:
                 extra["handed_to_agent"] = nxt
             elif rec.get("chain"):
                 extra["error"] += "；后备 agent 也都没额度：" + "；".join(skipped)
     final = finish(status, code, **extra)
 
+    if final.get("returned_to_commander"):
+        if echo:
+            print(f"\n↩ {rec['agent']} 额度用完：这张单按分工交还{COMMANDER_LABEL}自己做\n", flush=True)
+        return code or 1
     if final.get("handed_to_agent"):
         nxt = final["handed_to_agent"]
         prompt2 = prompt_text + HANDOFF_NOTE.replace("<<PREV>>", rec["agent"])
         keep = {k: rec[k] for k in ("task", "receipt", "lane") if rec.get(k)}
+        members = chain_members(nxt)
+        if len(members) > 1:  # 并行分工：每人一条记录、一份回执，都放到后台
+            ids = []
+            for ag in members:
+                kw = dict(keep)
+                if rec.get("receipt"):
+                    kw["receipt"] = group_receipt(rec["receipt"], ag)
+                p2 = group_prompt(prompt2, rec.get("receipt"), members, ag, rec.get("task"))
+                new = create_run(ctx, ag, rec.get("kind", "dispatch"), rec["title"], p2,
+                                 chain=[], handed_from=rid, group=members, **kw)
+                ids.append(new["id"])
+            latest = ctx.load_run(rid)
+            latest.update(handed_to=ids[0], handed_to_all=ids)
+            ctx.save_run(latest)
+            for nid in ids:
+                spawn_bg(ctx, nid)
+            if echo:
+                print(f"\n↪ {rec['agent']} 额度用完，已交给 {'、'.join(members)} 并行接手  "
+                      f"id={' '.join(ids)}\n", flush=True)
+            return code or 1
         new = create_run(ctx, nxt, rec.get("kind", "dispatch"), rec["title"], prompt2,
                          out=(ctx.root / rec["out"]) if rec.get("out") else None,
                          chain=rest, handed_from=rid, **keep)
@@ -1187,7 +1496,7 @@ def cmd_doctor(ctx: Ctx, a):
             print(f"      ⚠ 额度：{agent['quota']}")
     lanes = report["lanes"]
     if lanes:
-        print("\n分道（派活单写「类型：后端/前端」，或 dispatch --lane）：")
+        print("\n分道（派活单写「类型：复杂/简单/调研」，或 dispatch --lane）：")
         for ln, chain in lanes.items():
             print(f"  {ln:<10} {' → '.join(map(str, chain))}")
     print("\n" + ("全部就绪 (๑•̀ㅂ•́)و✧" if report["ok"] else "有东西没装好，按上面的提示处理 (；´Д｀)"))
@@ -1244,8 +1553,9 @@ def cmd_dispatch(ctx: Ctx, a):
         chain = [str(x) for x in lanes[lane]]
     else:
         chain = [str(x) for x in lanes.get("default") or [ctx.setting("default_dispatch_to", "deepseek")]]
-    for ag in chain:
-        ctx.agent(ag)  # 校验
+    for item in chain:
+        for ag in chain_members(item):
+            ctx.agent(ag)  # 校验
     if a.to:
         agent, rest, skipped = a.to, [], []
     else:
@@ -1255,18 +1565,31 @@ def cmd_dispatch(ctx: Ctx, a):
     if agent is None:
         die("这条道上的 agent 额度都不够：" + "；".join(skipped)
             + f"\n  确实要派，用 --to <agent> 指定；或 {cli_name()} quota --clear <agent>", code=2)
-    receipt = ctx.receipts / f"{tp.stem}.json"
-    if receipt.exists():
-        old = receipt.with_name(f"{tp.stem}.{dt.datetime.now():%m%d-%H%M%S}.old.json")
-        receipt.rename(old)
     task_rel = ctx.rel(tp)
+    if agent == COMMANDER:
+        print(f"↩ 按分工交还{COMMANDER_LABEL}：{task_rel}（{lane or 'default'} 道，前面的 agent 额度不够）")
+        print("  主控请在自己的会话里直接完成这张单。")
+        sys.exit(4)
+    receipt = ctx.receipts / f"{tp.stem}.json"
+    for old_r in [receipt] + [receipt.with_name(f"{tp.stem}.{ag}.json") for ag in chain_members(agent)]:
+        if old_r.exists():
+            old_r.rename(old_r.with_name(f"{old_r.stem}.{dt.datetime.now():%m%d-%H%M%S}.old.json"))
     prompt = body + skills_note(ctx, body) + DISPATCH_SUFFIX.replace("<<RECEIPT>>", ctx.rel(receipt)).replace("<<TASK>>", task_rel)
     m = re.search(r"^#\s*(?:派活单[:：]\s*)?(.+)$", body, re.M)
     title = (m.group(1).strip() if m else tp.stem)[:60]
-    rec = create_run(ctx, agent, "dispatch", title, prompt, task=task_rel, receipt=ctx.rel(receipt),
-                     lane=lane, chain=rest)
     if rest:
         print(f"  道：{lane}  {' → '.join([agent] + rest)}（额度不够时自动往后交）")
+    members = chain_members(agent)
+    if len(members) > 1:  # 并行分工：每人一条记录，都在后台跑
+        for ag in members:
+            rec = create_run(ctx, ag, "dispatch", title,
+                             group_prompt(prompt, ctx.rel(receipt), members, ag, task_rel),
+                             task=task_rel, receipt=group_receipt(ctx.rel(receipt), ag),
+                             lane=lane, chain=[], group=members)
+            launch(ctx, rec, True)
+        sys.exit(0)
+    rec = create_run(ctx, agent, "dispatch", title, prompt, task=task_rel, receipt=ctx.rel(receipt),
+                     lane=lane, chain=rest)
     sys.exit(launch(ctx, rec, not a.fg))
 
 
@@ -1312,6 +1635,33 @@ def cmd_status(ctx: Ctx, a):
               f"{r.get('title', '')}{extra}")
 
 
+def cmd_clear(ctx: Ctx, a):
+    try:
+        if a.restore is not None:
+            if not ARCHIVE_BATCH.fullmatch(a.restore):
+                die("归档批次格式应为 YYYYmmdd-HHMMSS-xxx")
+            result = restore_history(ctx, a.restore)
+            if not result["ok"]:
+                die(f"找不到归档批次 {a.restore}")
+            print(f"已恢复 {result['restored']} 条记录。")
+            return
+        if not a.yes:
+            counts = history_counts(ctx)
+            try:
+                answer = input(f"会清掉 {counts['finished']} 条已结束的记录，"
+                               f"正在运行的 {counts['active']} 个任务不受影响。继续？[y/N]")
+            except EOFError:
+                return
+            if answer.strip().lower() not in ("y", "yes"):
+                return
+        result = clear_history(ctx)
+    except OSError as e:
+        die(f"处理历史归档失败：{e}")
+    batch = result["batch"]
+    print(f"已清空 {result['archived']} 条记录（归档 {batch}）。"
+          f"要恢复：{cli_name()} clear --restore {batch}")
+
+
 def cmd_logs(ctx: Ctx, a):
     rid = ctx.resolve_id(a.id)
     rec = ctx.load_run(rid)
@@ -1347,19 +1697,29 @@ def cmd_wait(ctx: Ctx, a):
             rec = ctx.reconcile(ctx.load_run(rid))
             if rec["status"] in ACTIVE:
                 continue
+            if rec.get("returned_to_commander"):
+                pending.discard(rid)
+                print(f"↩ {rid} [{rec['agent']}] 额度用完：按分工交还{COMMANDER_LABEL}，"
+                      f"请主控自己完成 {rec.get('task') or '这张单'}")
+                continue
             if rec.get("handed_to_agent") and not rec.get("handed_to"):
                 continue  # 正在交接，新任务马上建好
             pending.discard(rid)
-            if rec.get("handed_to"):  # 额度用完已交接：改等接手的那个
-                nid = rec["handed_to"]
-                print(f"↪ {rid} [{rec['agent']}] 额度用完，已交给 {rec['handed_to_agent']}  id={nid}")
-                ids[ids.index(rid)] = nid
-                pending.add(nid)
+            if rec.get("handed_to"):  # 额度用完已交接：改等接手的那个（并行分工就等所有人）
+                nids = rec.get("handed_to_all") or [rec["handed_to"]]
+                print(f"↪ {rid} [{rec['agent']}] 额度用完，已交给 {rec['handed_to_agent']}  "
+                      f"id={' '.join(nids)}")
+                pos = ids.index(rid)
+                ids[pos:pos + 1] = nids
+                pending.update(nids)
         if pending:
             time.sleep(1)
     worst = 0
     for rid in ids:
         rec = ctx.load_run(rid)
+        if rec.get("returned_to_commander"):
+            worst = max(worst, 4)
+            continue
         if rid in pending:
             print(f"… {rid} 仍在运行（已用 {fmt_dur(rec)}），稍后再 wait")
             worst = max(worst, 3)
@@ -1471,6 +1831,63 @@ def _wf_dt(value, now: dt.datetime):
     if d.tzinfo is None:
         d = d.replace(tzinfo=now.tzinfo)
     return d
+
+
+def character_states(runs: list[dict], now: dt.datetime, hold_minutes: int = 60) -> dict[str, dict]:
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    active = [r for r in runs if r.get("status") in ACTIVE]
+    finished = [r for r in runs if r.get("status") in FINISHED]
+    epoch = dt.datetime.min.replace(tzinfo=now.tzinfo)
+    hold = dt.timedelta(minutes=hold_minutes)
+
+    def active_since(rec):
+        return rec.get("started") or rec.get("created")
+
+    def working_since(rec):
+        return _wf_dt(active_since(rec), now) or epoch
+
+    def ended_at(rec):
+        return _wf_dt(rec.get("ended"), now) or epoch
+
+    def state_info(state, rec=None, since=None, detail=""):
+        rec = rec or {}
+        return {"state": state, "agent": rec.get("agent"), "run_id": rec.get("id"),
+                "title": rec.get("title") or "", "since": since, "detail": detail}
+
+    states = {}
+    for character, agents in CHARACTERS.items():
+        own = max((r for r in active if r.get("agent") in agents), key=working_since, default=None)
+        if own is not None:
+            detail = "工作中"
+            if character == "claude":
+                is_review = own.get("agent") == "claude-review" or classify_run(own) == "review"
+                detail = "审查中" if is_review else "执行中"
+            states[character] = state_info("working", own, active_since(own), detail)
+            continue
+        if character == "claude" and active:
+            run = max(active, key=working_since)
+            states[character] = state_info("working", run, active_since(run), (f"统筹中 · {len(active)} 项并行" if len(active) > 1 else "统筹中 · 1 项进行中"))
+            continue
+
+        candidates = finished if character == "claude" else (r for r in finished if r.get("agent") in agents)
+        run = max(candidates, key=ended_at, default=None)
+        if run is None or run["status"] == "stopped" or ended_at(run) < now - hold:
+            states[character] = state_info("idle")
+            continue
+        detail = ""
+        status = run["status"]
+        if status in ("failed", "lost"):
+            handoff = run.get("handed_to_agent")
+            if handoff:
+                detail = f"额度用完，已交给 {handoff}"
+            else:
+                detail = run.get("error") or ("失联" if status == "lost" else "")
+            status = "failed"
+        elif character == "claude" and classify_run(run) == "review" and run.get("verdict") == "REQUEST_CHANGES":
+            status, detail = "failed", "需要返工"
+        states[character] = state_info(status, run, run.get("ended"), detail)
+    return states
 
 
 def compute_workflow(agents: dict, runs: list[dict], settings: dict,
@@ -1683,10 +2100,10 @@ def make_handler(state_or_ctx):
         def log_message(self, *args):
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str):
+        def _send(self, code: int, body: bytes, ctype: str, *, cache="no-store"):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -1723,9 +2140,9 @@ def make_handler(state_or_ctx):
                 item["active_runs"] = _active_runs(Path(item["path"]))
             return self._json({"active_id": project_id(ctx.root) if ctx else None, "items": items})
 
-        def _read_json(self) -> dict:
+        def _read_json(self, *, required: bool = False) -> dict:
             size = int(self.headers.get("Content-Length", "0"))
-            if size < 0:
+            if size < 0 or (required and not size):
                 raise ValueError
             data = json.loads(self.rfile.read(size)) if size else {}
             if not isinstance(data, dict):
@@ -1741,12 +2158,25 @@ def make_handler(state_or_ctx):
                 return self._runtime()
             if u.path == "/api/projects":
                 return self._projects()
-            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor"):
+            asset = CHARACTER_ASSET.fullmatch(u.path)
+            if asset:
+                character, pose, ext = asset.groups()
+                try:
+                    path = resource_path("assets").resolve() / "characters" / character / f"{pose}.{ext}"
+                    if path.resolve() != path:
+                        return self._send(404, b"not found", "text/plain")
+                    body = path.read_bytes()
+                except (OSError, RuntimeError):
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, body, f"image/{ext}", cache="public, max-age=3600")
+            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count"):
                 return self._send(404, b"not found", "text/plain")
             q = parse_qs(u.query, keep_blank_values=True)
             ctx = self._ctx(q)
             if ctx is None:
                 return
+            if u.path == "/api/history/count":
+                return self._json(history_counts(ctx))
             if u.path in ("/api/runs", "/api/doctor"):
                 cfg, error = _dashboard_config(ctx)
                 if error is not None:
@@ -1760,10 +2190,11 @@ def make_handler(state_or_ctx):
                            "color": agent_color(k, v)}
                           for k, v in configured.items()]
                 runs = ctx.list_runs(200)
-                wf = compute_workflow(configured, runs, cfg.get("settings", {}),
-                                      dt.datetime.now().astimezone())
+                now = dt.datetime.now().astimezone()
+                wf = compute_workflow(configured, runs, cfg.get("settings", {}), now)
                 return self._json({"project": ctx.root.name, "agents": agents,
-                                   "runs": runs, "now": now_iso(), "workflow": wf,
+                                   "runs": runs, "now": now.isoformat(timespec="seconds"), "workflow": wf,
+                                   "characters": character_states(runs, now),
                                    "project_id": project_id(ctx.root), "project_path": str(ctx.root)})
             if u.path == "/api/log":
                 rid = q.get("id", [""])[0]
@@ -1814,10 +2245,29 @@ def make_handler(state_or_ctx):
                 except (OSError, ValueError):
                     pass
                 return self._json({"error": "forbidden"}, 403)
+            history_action = u.path in ("/api/history/clear", "/api/history/restore")
             try:
-                data = self._read_json()
+                data = self._read_json(required=history_action)
             except (ValueError, OverflowError):
                 return self._json({"error": "请求体必须是 JSON 对象"}, 400)
+            if history_action:
+                restoring = u.path == "/api/history/restore"
+                batch = data.get("batch")
+                if restoring and (not isinstance(batch, str) or not ARCHIVE_BATCH.fullmatch(batch)):
+                    return self._json({"ok": False, "error": "invalid_batch"}, 400)
+                q = parse_qs(u.query, keep_blank_values=True)
+                if "project" in data:
+                    if not isinstance(data["project"], str):
+                        return self._json({"error": "not_found"}, 404)
+                    q["project"] = [data["project"]]
+                ctx = self._ctx(q)
+                if ctx is None:
+                    return
+                try:
+                    result = restore_history(ctx, batch) if restoring else clear_history(ctx)
+                except OSError as e:
+                    return self._json({"ok": False, "error": f"处理历史归档失败：{e}"}, 500)
+                return self._json(result)
             if u.path == "/api/stop":
                 q = parse_qs(u.query, keep_blank_values=True)
                 ctx = self._ctx(q)
@@ -1909,6 +2359,7 @@ def start_server(state: DashboardState, port: int, strict: bool = False) -> tupl
     try:
         if state.ctx is not None:
             state.app._touch_project(state.ctx.root, activate=True)
+            prune_archive(state.ctx)
     except OSError:
         srv.server_close()
         raise
@@ -2007,7 +2458,7 @@ def main():
     s = sub.add_parser("dispatch", help="把派活单发给 agent（默认后台）")
     s.add_argument("task", help="派活单路径，例如 tasks/login-api.md")
     s.add_argument("--to", help="直接指定 agent（不走分道、不自动换人）")
-    s.add_argument("--lane", choices=["backend", "frontend"],
+    s.add_argument("--lane", choices=["complex", "simple", "research", "backend", "frontend"],
                    help="分道；不写就看派活单里的「类型：后端/前端」，都没有就走 default 道（没配则用 default_dispatch_to）")
     s.add_argument("--fg", action="store_true", help="前台运行")
 
@@ -2023,6 +2474,10 @@ def main():
 
     s = sub.add_parser("status", help="列出最近的任务")
     s.add_argument("-a", "--all", action="store_true")
+
+    s = sub.add_parser("clear", help="清空或恢复已结束的历史记录")
+    s.add_argument("--yes", action="store_true", help="跳过清空前的确认")
+    s.add_argument("--restore", metavar="BATCH", help="恢复指定归档批次")
 
     s = sub.add_parser("logs", help="查看某个任务的输出")
     s.add_argument("id")
@@ -2049,7 +2504,7 @@ def main():
         "init": cmd_init, "doctor": cmd_doctor, "run": cmd_run, "plan": cmd_plan,
         "dispatch": cmd_dispatch, "review": cmd_review, "status": cmd_status,
         "logs": cmd_logs, "wait": cmd_wait, "stop": cmd_stop, "quota": cmd_quota,
-        "dashboard": cmd_dashboard, "_worker": cmd_worker,
+        "dashboard": cmd_dashboard, "clear": cmd_clear, "_worker": cmd_worker,
     }[a.cmd](ctx, a)
 
 

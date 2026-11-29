@@ -26,6 +26,10 @@ datas = [
     *collect_data_files("pythonnet", subdir="runtime"),
     *collect_data_files("clr_loader"),
 ]
+for character in ("claude", "chatgpt", "gemini", "deepseek"):
+    directory = root / "assets" / "characters" / character
+    datas.extend((str(path), directory.relative_to(root).as_posix())
+                 for path in sorted(directory.glob("*.webp")) if path.is_file())
 
 cli = Analysis(
     [str(root / "orch.py")],

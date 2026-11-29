@@ -1,0 +1,6 @@
+Generate ONE image with your image generation tool. Do not write any code and do not edit any files; just generate the image.
+
+Using the attached character turnaround reference sheet as the strict visual anchor, draw a single anime character portrait in the exact same crisp modern Japanese cel-shaded anime illustration style, lineart weight, facial proportions, hair rendering, and outfit design.
+Composition & alignment (STRICT): vertical 2:3 portrait image (1024x1536), thigh-up portrait centered horizontally. Keep generous headroom (about 14% of the height above the top of the head, so horns, ears or ahoge are never cropped), place the character's eyes at 28% down from the top edge, shoulders centered at 50% width, waist at about 62% height, the image is cut at mid-thigh.
+Background: fully transparent background (alpha channel). No backdrop, no floor, no shadow on the ground, no border, no text, no watermark, no checkerboard pattern.
+Lighting: clean soft neutral key light suitable for compositing on a dark UI, cel-shaded shadows with a cool violet-blue hue shift (never muddy black), plus a delicate colored rim light along the silhouette edge facing the center of the screen. Keep 100% outfit fidelity to the reference sheet.

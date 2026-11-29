@@ -11,3 +11,4 @@ build/orch/
 dist/
 .tmp-test/
 .tmp-run/
+assets/characters/raw/

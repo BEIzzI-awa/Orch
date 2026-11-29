@@ -1,0 +1,11 @@
+{
+  "task": "tasks/history-clear.md",
+  "status": "partial",
+  "files_changed": ["orch.py", "build/orch.spec", "receipts/history-clear.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_history -v && python -m unittest discover tests",
+    "passed": false,
+    "summary": "两条命令均已分别尝试，沙箱的 PATH 中没有 python，直接启动本机 Python 3.11 和 3.13 均被拒绝（Access is denied）。unittest 未运行。两个源码文件的 git diff --check 和 §3 签名、路由及 spec glob 的静态检查通过。"
+  },
+  "notes": "主控需在本机运行两条 unittest 命令，完整套件验收时排除 test_glass_ui。清空时仍由存活 worker 写入交接 ID 的记录会留到下一次清空。恢复时有同名文件的归档项会保留在原批次，方便再次恢复。"
+}

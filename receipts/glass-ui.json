@@ -1,0 +1,15 @@
+{
+  "task": "tasks/glass-ui.md",
+  "status": "done",
+  "files_changed": [
+    "dashboard.html",
+    "desktop.py",
+    "receipts/glass-ui.json"
+  ],
+  "tests": {
+    "command": "python -m unittest tests.test_glass_ui tests.test_dashboard tests.test_desktop_shell -v",
+    "passed": true,
+    "summary": "41 项全部通过。额外运行 tests.test_history，14 项全部通过。JavaScript 语法检查通过。以本地模拟 HTTP 接口和 DOM 测试验证角色状态、缺图占位、泳道着色、清空／撤销请求、手动与慢帧降级。"
+  },
+  "notes": "布局（CSS 视口）：≥1680px 两翼各 248px，流转图 244px、事件流 300px，1920px 时泳道区可放四列；1400–1679px 两翼各 204px，流转图 220px、事件流 260px，泳道 2–3 列；1200–1399px 两翼各 172px，流转图 208px、事件流 236px，泳道两列，额外的审查泳道可滚动；960–1199px 改为 108px 高四等宽角色横条，流转图、泳道和事件流全宽排列；<960px 播报条显示四枚状态徽章，点击展开 2×2 角色浮层，主看板纵排。Alt+C 的收展偏好保存在 localStorage。性能：当前页连续 10 个帧间隔大于 25ms，或加载时读取到 orch.glass=lite，就关闭背景模糊和实时反光；文档隐藏时停用指针和倾角监听并暂停呼吸；减少动态效果时改用 135° 静态高光，保留 150ms 透明度过渡，状态边仍可读。普通档主层最多 8 个模糊实例，浮层打开时暂停工作层模糊，泳道共用一层且任务卡无模糊。与 Gemini 方案的差异：按定稿改为失败 80ms 快切加红边、清空入口收进 ⋯ 菜单、状态和角色色从 API 读取。等宽栈在 Noto Sans SC 后保留 Microsoft YaHei UI，兼容旧看板测试和缺少 Noto 的机器。用共用模糊层守住多泳道预算，收展以淡入淡出配合网格重排，避免动画化布局宽度。偏离共享设计规范：Bahnschrift 为定稿指定的展示字体；角色短气泡用 13px 高密度排版和高对比底板，适配 108px 横条及窄窗浮层；确认框按定稿保留，以便批量归档前核对项目和数量。历史计数、确认和撤销固定到所选项目，跟随模式切项目后撤销仍对应原批次。无头浏览器在当前环境启动失败，Computer Use 对 Microsoft Edge 的访问被拒绝，1440px／375px 截图、真实立绘差分和手机倾角未做实机验收。"
+}

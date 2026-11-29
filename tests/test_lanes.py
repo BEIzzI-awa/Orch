@@ -157,3 +157,104 @@ class QuotaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ───────── 2026-11-30：Codex 额度不够时按任务性质分工 ─────────
+
+ROLE_TOML = """\
+[settings.lanes]
+complex = ["codex", "@commander"]
+simple = ["codex", "deepseek"]
+research = ["codex", "gemini+deepseek"]
+
+[agents.codex]
+cmd = ["{py}", "-c", {codex}]
+
+[agents.deepseek]
+cmd = ["{py}", "-c", {ds}]
+
+[agents.gemini]
+cmd = ["{py}", "-c", {gm}]
+"""
+
+
+class RoleRoutingTest(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        txt = ROLE_TOML.format(py=PY, codex=toml_str(QUOTA_FAIL), ds=toml_str(WRITE_RECEIPT),
+                               gm=toml_str(WRITE_RECEIPT))
+        (self.d / "agents.toml").write_text(txt, encoding="utf-8")
+        self.ctx = orch.Ctx(self.d)
+        (self.d / "tasks").mkdir()
+        self.env = mock.patch.dict(os.environ, {"ORCH_NO_DASHBOARD": "1"})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+
+    def card(self, kind: str) -> Path:
+        p = self.d / "tasks" / f"{kind}.md"
+        p.write_text(f"# 派活单：{kind}\n\n类型：{kind}\n\n## 要做什么\n- x\n", encoding="utf-8")
+        return p
+
+    def block_codex(self):
+        orch.mark_quota(self.ctx, "codex", dt.datetime.now().astimezone() + dt.timedelta(hours=1), "测试")
+
+    def dispatch(self, task: Path, run_inline=True):
+        recs = []
+
+        def fake_launch(ctx, rec, bg):
+            recs.append(rec)
+            return orch.execute(ctx, rec["id"], echo=False) if run_inline else 0
+
+        args = mock.Mock(task=str(task), to=None, lane=None, fg=True)
+        with mock.patch.object(orch, "launch", fake_launch), self.assertRaises(SystemExit) as cm:
+            orch.cmd_dispatch(self.ctx, args)
+        return recs, cm.exception.code
+
+    def test_lane_words(self):
+        self.assertEqual(orch.task_lane("类型：复杂"), "complex")
+        self.assertEqual(orch.task_lane("类型：简单"), "simple")
+        self.assertEqual(orch.task_lane("类型：调研"), "research")
+
+    def test_complex_returns_to_commander_when_blocked(self):
+        self.block_codex()
+        recs, code = self.dispatch(self.card("复杂"))
+        self.assertEqual(recs, [])
+        self.assertEqual(code, 4)
+
+    def test_simple_goes_to_deepseek_when_blocked(self):
+        self.block_codex()
+        recs, _ = self.dispatch(self.card("简单"))
+        self.assertEqual([r["agent"] for r in recs], ["deepseek"])
+
+    def test_research_runs_both_in_parallel(self):
+        self.block_codex()
+        recs, code = self.dispatch(self.card("调研"), run_inline=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(r["agent"] for r in recs), ["deepseek", "gemini"])
+        self.assertEqual(sorted(r["receipt"] for r in recs),
+                         ["receipts/调研.deepseek.json", "receipts/调研.gemini.json"])
+        for r in recs:
+            prompt = (self.d / r["prompt_file"]).read_text(encoding="utf-8")
+            self.assertIn("并行分工", prompt)
+            self.assertIn(f"research/调研-{r['agent']}.md", prompt)
+            self.assertIn(r["receipt"], prompt)
+
+    def test_mid_run_quota_complex_returns_to_commander(self):
+        recs, _ = self.dispatch(self.card("复杂"))
+        self.assertEqual(recs[0]["agent"], "codex")
+        old = self.ctx.load_run(recs[0]["id"])
+        self.assertTrue(old.get("returned_to_commander"))
+        self.assertEqual(old.get("handed_to_agent"), "主控 Claude")
+        self.assertNotIn("handed_to", old)
+
+    def test_mid_run_quota_research_hands_to_group(self):
+        with mock.patch.object(orch, "spawn_bg") as sb:
+            recs, _ = self.dispatch(self.card("调研"))
+        old = self.ctx.load_run(recs[0]["id"])
+        self.assertEqual(old.get("handed_to_agent"), "gemini+deepseek")
+        self.assertEqual(len(old.get("handed_to_all", [])), 2)
+        self.assertEqual(sb.call_count, 2)
+        agents = sorted(self.ctx.load_run(i)["agent"] for i in old["handed_to_all"])
+        self.assertEqual(agents, ["deepseek", "gemini"])
