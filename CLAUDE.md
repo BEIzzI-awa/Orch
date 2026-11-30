@@ -24,7 +24,7 @@
    前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。
 6. 验收（两人一起）：
    - Claude：读 `receipts/<名字>.json` 和 `git diff`，跑测试，截图看视觉效果。
-   - Gemini：`python orch.py run gemini -f <验收说明> --out reviews/<日期>-<名字>-gemini.md --title "验收：交互和文案"`。
+   - Gemini：`python orch.py run gemini -f <验收说明> --out reviews/<日期>-<名字>-gemini.md --task tasks/<名字>.md --title "验收：交互和文案"`（`--task` 让看板把这次验收归到那张派活单名下）。
    - 有问题就补充派活单，重新 dispatch（照样按类型分道）。
 7. 通过后开 PR，运行 `python orch.py review` 做代码审查（默认由 Claude 只读审查，每个分支最多 2 轮），处理意见后合并。
 
