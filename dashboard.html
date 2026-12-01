@@ -144,6 +144,34 @@ button[hidden]{display:none}
 .tag.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
 .tag.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
 .empty{padding:18px 12px;text-align:center;font-size:12px;color:var(--faint)}
+/* ── 账号与额度 ─────────────────────────────── */
+.board-bar .board-action{margin-left:auto;min-height:28px;border-color:var(--line-interactive);background:transparent}
+.board-bar .board-action:hover{background:var(--accent-weak)}
+.dialog-layer .dialog-card.accounts-card{width:800px;max-height:calc(100vh - 48px);overflow:auto;overscroll-behavior:contain}
+.accounts-head{display:flex;align-items:center;gap:var(--space-3)}
+.accounts-head .card-title{flex:1}
+.acc-section h3{margin:var(--space-3) 0 var(--space-1);font-size:13px;font-weight:500;color:var(--muted)}
+.acc-row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) minmax(0,16em) 6.5em;gap:4px var(--space-4);align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.acc-name{color:color-mix(in srgb,var(--c,var(--muted)) 70%,var(--text))}
+.acc-sub{display:block;font-size:12px;color:var(--faint);overflow-wrap:anywhere}
+.acc-state.in{color:var(--ok)}
+.acc-state.out{color:var(--warn)}
+.acc-state.missing,.acc-state.unknown{color:var(--muted)}
+.acc-quota{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.acc-meter{height:4px;margin:3px 0 5px;border-radius:2px;background:var(--line);overflow:hidden}
+.acc-meter i{display:block;height:100%;background:var(--c,var(--muted))}
+.acc-meter.hot i{background:var(--warn)}
+.acc-row code{font-family:var(--font-mono);font-size:12px;color:var(--text);overflow-wrap:anywhere}
+.acc-row button{white-space:nowrap}
+.acc-row > :last-child{text-align:right}
+.acc-usage{display:grid;grid-template-columns:minmax(0,9.5em) repeat(3,max-content);justify-content:start;gap:4px 28px;font-size:13px}
+.acc-usage span:not(.acc-name){font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.acc-foot{display:flex;align-items:center;gap:var(--space-3);margin-top:var(--space-2)}
+.acc-checked{font-family:var(--font-mono);font-size:12px;color:var(--faint)}
+@media (max-width:760px){
+  .acc-row{grid-template-columns:minmax(0,1fr) auto}
+  .acc-row > :nth-child(2),.acc-row > :nth-child(3){grid-column:1 / -1}
+}
 /* ── 按任务看：一行一个任务，从派出到收货 ───────── */
 .board{min-width:0;min-height:0;display:flex;flex-direction:column;gap:var(--space-2)}
 .board-bar{flex:none;display:flex;align-items:center;gap:var(--space-3)}
@@ -894,6 +922,7 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
         <button type="button" data-view="agents">按成员</button><button type="button" data-view="tasks">按任务</button>
       </div>
       <span class="board-hint" id="view-hint"></span>
+      <button type="button" class="board-action" id="accounts-open" aria-haspopup="dialog" aria-controls="accounts-dialog">账号与额度</button>
     </div>
     <div class="lanes" id="lanes"></div>
     <div class="threads glass" id="threads" hidden></div>
@@ -982,6 +1011,21 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
     <div class="card-actions">
       <button class="btn-primary" id="init-confirm" type="button">初始化并进入</button>
       <button id="init-other" type="button">换个目录</button>
+    </div>
+  </div>
+</div>
+
+<div class="dialog-layer" id="accounts-dialog" hidden>
+  <div class="dialog-card accounts-card" role="dialog" aria-modal="true" aria-labelledby="accounts-title">
+    <div class="accounts-head">
+      <div class="card-title" id="accounts-title">账号与额度</div>
+      <button class="ghost" id="accounts-close" type="button">关闭</button>
+    </div>
+    <div id="accounts-body"></div>
+    <p class="card-desc">orch 不保存密码、令牌或 key。登录走各家官方流程；key 只从环境变量读取，这里只显示末 4 位。</p>
+    <div class="acc-foot">
+      <button id="accounts-refresh" type="button">重新检测</button>
+      <span class="acc-checked" id="accounts-checked"></span>
     </div>
   </div>
 </div>
@@ -1369,6 +1413,107 @@ function renderLanes() {
   // Reuse the reflections between polls and refresh their geometry on the next input.
   opticsRects = null;
 }
+
+/* ── 账号与额度 ─────────────────────────────── */
+const ACC_STATE = {in:"已登录", out:"未登录", missing:"未安装", unknown:"查不到"};
+const MONEY = {CNY:"¥", USD:"$"};
+let accountsSeq = 0;
+function accSetCommand(env, platform) {
+  return platform === "windows" ? 'setx ' + env + ' "把 key 粘贴到这里"' : 'export ' + env + '="把 key 粘贴到这里"';
+}
+function renderAccounts(d) {
+  const accounts = (d.accounts || []).map(a => {
+    const quota = (a.quota || []).map(q =>
+      '<div>' + esc(q.label) + ' ' + q.used + '%　' + hm(q.resets) + ' 重置</div>' +
+      '<div class="acc-meter' + (q.used >= 80 ? " hot" : "") + '"><i style="width:' + Math.min(100, q.used) + '%"></i></div>').join("");
+    const who = [a.detail, a.account].filter(Boolean).map(esc).join('</span><span class="acc-sub">');
+    const btn = a.state === "missing" ? "" :
+      '<button type="button" data-login="' + esc(a.kind) + '">' + (a.state === "in" ? "重新登录" : "登录") + '</button>';
+    return '<div class="acc-row" style="--c:' + esc(a.color || "") + '">' +
+      '<span><span class="acc-name">' + esc(a.label) + '</span><span class="acc-sub">' + esc((a.agents || []).join("、")) + '</span></span>' +
+      '<span><span class="acc-state ' + esc(a.state) + '">' + (ACC_STATE[a.state] || esc(a.state)) + '</span>' +
+        (who ? '<span class="acc-sub">' + who + '</span>' : "") + '</span>' +
+      '<span class="acc-quota">' + (quota || (a.blocked ? "" : "这家查不到额度")) +
+        (a.blocked ? '<div style="color:var(--warn)">' + esc(a.blocked) + '</div>' : "") + '</span>' +
+      '<span>' + btn + '</span></div>';
+  }).join("");
+  const providers = (d.providers || []).map(p => {
+    let money = "";
+    const b = p.balance;
+    if (b && b.ok) {
+      money = (b.items || []).map(it => (MONEY[it.currency] || it.currency + " ") + esc(it.total) +
+        '<span class="acc-sub">充值 ' + esc(it.topped_up) + '，赠送 ' + esc(it.granted) + '</span>').join("") || "没有余额信息";
+      if (!b.available) money += '<div style="color:var(--warn)">余额不足，接口暂时调不了</div>';
+    } else if (b) {
+      money = '<span style="color:var(--warn)">' + esc(b.error) + '</span>';
+    } else if (p.configured) {
+      money = "这家不支持查余额";
+    }
+    const cmd = accSetCommand(p.key_env, d.platform);
+    return '<div class="acc-row">' +
+      '<span><span class="acc-name">' + esc(p.label) + '</span><span class="acc-sub"><code>' + esc(p.key_env) + '</code></span></span>' +
+      '<span><span class="acc-state ' + (p.configured ? "in" : "out") + '">' + (p.configured ? "已配置" : "未配置") + '</span>' +
+        '<span class="acc-sub">' + (p.configured ? (p.tail ? "尾号 " + esc(p.tail) : "") : "在终端里设好这个环境变量，再重启看板") + '</span></span>' +
+      '<span class="acc-quota">' + money + '</span>' +
+      '<span>' + (p.configured ? "" : '<button type="button" data-acc-copy="' + esc(cmd) + '">复制设置命令</button>') + '</span></div>';
+  }).join("");
+  const usage = (d.usage || []).map(u =>
+    '<span class="acc-name" style="--c:' + agentColor(u.agent) + '">' + esc(u.agent) + '</span>' +
+    '<span>' + u.runs + ' 次</span><span>' + (u.failed ? u.failed + " 次失败" : "没有失败") + '</span><span>' + (fmtSec(u.seconds) || "0s") + '</span>').join("");
+  $("accounts-body").innerHTML =
+    '<div class="acc-section"><h3>订阅账号</h3>' + (accounts || '<div class="empty">这个项目的成员里没有需要登录的命令行工具。</div>') + '</div>' +
+    '<div class="acc-section"><h3>API key</h3>' + (providers || '<div class="empty">agents.toml 里没有配置 [providers]。</div>') + '</div>' +
+    '<div class="acc-section"><h3>这个项目近 7 天</h3>' + (usage ? '<div class="acc-usage">' + usage + '</div>' : '<div class="empty">近 7 天没有派过活。</div>') + '</div>';
+  $("accounts-checked").textContent = d.checked ? "检测于 " + hms(d.checked) : "";
+}
+async function loadAccounts(fresh) {
+  const project = state.projectId, seq = ++accountsSeq;
+  const body = $("accounts-body");
+  if (!body.childElementCount) body.innerHTML = '<div class="empty">正在检查各家的登录状态…</div>';
+  $("accounts-refresh").disabled = true;
+  let r = null;
+  try { r = await req("/api/accounts?project=" + encodeURIComponent(project || "") + (fresh ? "&fresh=1" : "")); } catch (e) {}
+  if (seq !== accountsSeq) return;
+  $("accounts-refresh").disabled = false;
+  if (!r || !r.ok || !Array.isArray(r.data && r.data.accounts)) {
+    body.innerHTML = '<div class="empty">没能读到账号状态。看板服务可能还是旧版本，重启看板后再试。</div>';
+    return;
+  }
+  renderAccounts(r.data);
+}
+function openAccounts() {
+  $("accounts-dialog").hidden = false;
+  $("accounts-close").focus();
+  loadAccounts(false);
+}
+function closeAccounts() {
+  if ($("accounts-dialog").hidden) return;
+  $("accounts-dialog").hidden = true;
+  accountsSeq++;
+  $("accounts-open").focus();
+}
+$("accounts-open").onclick = openAccounts;
+$("accounts-close").onclick = closeAccounts;
+$("accounts-refresh").onclick = () => loadAccounts(true);
+$("accounts-dialog").addEventListener("click", async ev => {
+  if (ev.target === $("accounts-dialog")) return closeAccounts();
+  const copy = ev.target.closest("[data-acc-copy]");
+  if (copy) {
+    showToast(await copyText(copy.dataset.accCopy) ? "已复制。把里面的占位文字换成你的 key 再运行" : "复制失败，请手动输入：" + copy.dataset.accCopy);
+    return;
+  }
+  const login = ev.target.closest("[data-login]");
+  if (!login) return;
+  login.disabled = true;
+  let r = null;
+  try { r = await req("/api/accounts/login", {method:"POST", body:{kind:login.dataset.login}}); } catch (e) {}
+  login.disabled = false;
+  if (r && r.data && r.data.ok) showToast("已打开终端。在里面完成登录后，回来点「重新检测」");
+  else showToast((r && r.data && r.data.error) || "打开终端失败");
+});
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && !$("accounts-dialog").hidden) { ev.stopPropagation(); closeAccounts(); }
+}, true);
 
 /* ── 按任务看 ───────────────────────────────── */
 const THREAD_STATUS = {

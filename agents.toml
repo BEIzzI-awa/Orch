@@ -72,3 +72,14 @@ color = "#C9694A"
 cmd = ["claude", "-p", "--effort", "medium",
        "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands",
        "--no-session-persistence"]
+
+# ── API key：只用来在看板的「账号与额度」里查余额 ──
+# orch 不保存 key，只读这里写的环境变量名。不写这一节时默认只有 DeepSeek。
+# [providers.deepseek]
+# label = "DeepSeek"
+# key_env = "DEEPSEEK_API_KEY"
+# balance = "deepseek"         # 余额查询方式，目前只支持 deepseek
+#
+# [providers.xai]
+# label = "Grok"
+# key_env = "XAI_API_KEY"       # 没写 balance 的只显示配没配

@@ -42,6 +42,8 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 if sys.version_info < (3, 11):
     sys.exit("orch 需要 Python 3.11 以上 (｡•́︿•̀｡)  当前版本: " + sys.version.split()[0])
@@ -156,6 +158,17 @@ color = "#C9694A"
 cmd = ["claude", "-p", "--effort", "medium",
        "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands",
        "--no-session-persistence"]
+
+# ── API key：只用来在看板的「账号与额度」里查余额 ──
+# orch 不保存 key，只读这里写的环境变量名。不写这一节时默认只有 DeepSeek。
+# [providers.deepseek]
+# label = "DeepSeek"
+# key_env = "DEEPSEEK_API_KEY"
+# balance = "deepseek"         # 余额查询方式，目前只支持 deepseek
+#
+# [providers.xai]
+# label = "Grok"
+# key_env = "XAI_API_KEY"       # 没写 balance 的只显示配没配
 """
 
 TASK_TEMPLATE = """\
@@ -1563,6 +1576,196 @@ def doctor_report(ctx: Ctx) -> dict:
             "lanes": ctx.setting("lanes", {}) or {}}
 
 
+# ───────────────────────── 账号与额度 ─────────────────────
+# 两条原则：
+# 1. 登录走各家官方命令。Orch 不读它们的凭据文件，不碰密码和令牌，只运行官方的「查状态」命令。
+# 2. API key 只从环境变量读。Orch 不保存 key，接口只回「配没配」和末 4 位，用来查余额。
+
+ACCOUNT_KINDS = {
+    "claude": {"label": "Claude", "status": ["auth", "status", "--json"], "login": ["auth", "login"]},
+    "codex": {"label": "ChatGPT", "status": ["login", "status"], "login": ["login"]},
+    # Antigravity 没有查询登录状态的命令；直接运行 agy 会在没登录时引导登录。
+    "agy": {"label": "Gemini", "status": None, "login": []},
+}
+DEFAULT_PROVIDERS = {"deepseek": {"label": "DeepSeek", "key_env": "DEEPSEEK_API_KEY", "balance": "deepseek"}}
+ACCOUNT_TTL = 60      # 登录状态缓存多少秒（查一次要起一个子进程）
+BALANCE_TTL = 300     # 余额缓存多少秒
+_account_cache: dict = {}
+_account_lock = threading.Lock()
+
+
+def account_kind(cmd) -> str | None:
+    """agent 的命令属于哪家的账号体系（看可执行文件名）。"""
+    if not cmd:
+        return None
+    name = Path(str(cmd[0]).replace("\\", "/")).name.lower()
+    name = re.sub(r"\.(exe|cmd|bat|ps1)$", "", name)
+    return name if name in ACCOUNT_KINDS else None
+
+
+def mask_account(text: str | None) -> str | None:
+    """邮箱只留头尾，看板可能被投屏或截图。"""
+    if not text or "@" not in text:
+        return text or None
+    local, _, domain = text.partition("@")
+    shown = local if len(local) <= 2 else local[:2] + "…" + local[-1]
+    return f"{shown}@{domain}"
+
+
+def _cached(key, ttl: float, fresh: bool, compute):
+    now = time.monotonic()
+    with _account_lock:
+        hit = _account_cache.get(key)
+        if hit and not fresh and now - hit[0] < ttl:
+            return hit[1]
+    value = compute()
+    with _account_lock:
+        _account_cache[key] = (now, value)
+    return value
+
+
+def _probe(args: list[str], timeout: float = 8.0) -> tuple[int | None, str]:
+    kw = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        p = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout,
+                           encoding="utf-8", errors="replace", **kw)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, ""
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def check_account(kind: str, exe: str) -> dict:
+    """运行官方的状态命令，整理成 {state, detail, account}。state: in / out / unknown。"""
+    status = ACCOUNT_KINDS[kind]["status"]
+    if status is None:
+        return {"state": "unknown", "detail": "它没有提供查询登录状态的命令，派一句话过去才知道", "account": None}
+    code, out = _probe([exe, *status])
+    if code is None:
+        return {"state": "unknown", "detail": "状态命令没有响应", "account": None}
+    if kind == "claude":
+        try:
+            data = json.loads(out[out.index("{"):out.rindex("}") + 1])
+        except ValueError:
+            return {"state": "unknown", "detail": "看不懂状态命令的输出，可能是版本太旧", "account": None}
+        if not data.get("loggedIn"):
+            return {"state": "out", "detail": "", "account": None}
+        how = {"claude.ai": "订阅账号", "console": "API 账号", "api_key": "API key"}.get(
+            str(data.get("authMethod") or ""), str(data.get("authMethod") or ""))
+        plan = data.get("subscriptionType")
+        detail = how + (f"（{plan}）" if plan else "")
+        return {"state": "in", "detail": detail, "account": mask_account(data.get("email"))}
+    low = out.lower()
+    if "not logged in" in low or "logged out" in low:
+        return {"state": "out", "detail": "", "account": None}
+    if "logged in" in low:
+        detail = "ChatGPT 账号" if "chatgpt" in low else "API key" if "api key" in low else ""
+        return {"state": "in", "detail": detail, "account": None}
+    return {"state": "unknown", "detail": "看不懂状态命令的输出", "account": None}
+
+
+def deepseek_balance(key: str, url: str = "https://api.deepseek.com/user/balance") -> dict:
+    req = Request(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+    try:
+        with urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except HTTPError as e:
+        return {"ok": False, "error": "key 无效或已停用" if e.code in (401, 403) else f"查询失败（HTTP {e.code}）"}
+    except (OSError, ValueError):
+        return {"ok": False, "error": "查询失败，可能是网络不通"}
+    items = [{"currency": str(b.get("currency") or ""), "total": str(b.get("total_balance") or "0"),
+              "granted": str(b.get("granted_balance") or "0"), "topped_up": str(b.get("topped_up_balance") or "0")}
+             for b in data.get("balance_infos") or [] if isinstance(b, dict)]
+    return {"ok": True, "available": bool(data.get("is_available")), "items": items}
+
+
+def accounts_report(ctx: Ctx, fresh: bool = False, now: dt.datetime | None = None) -> dict:
+    now = now or dt.datetime.now().astimezone()
+    accounts: dict[str, dict] = {}
+    for name, ag in ctx.agents().items():
+        kind = account_kind(ag.get("cmd"))
+        if not kind:
+            continue
+        row = accounts.get(kind)
+        if row:
+            row["agents"].append(name)          # claude 和 claude-review 用的是同一个登录
+            continue
+        exe = shutil.which(str(ag["cmd"][0]))
+        row = {"kind": kind, "label": ACCOUNT_KINDS[kind]["label"], "agents": [name],
+               "color": ag.get("color"), "can_login": bool(exe), "account": None, "quota": []}
+        if exe:
+            row.update(_cached(("account", kind, exe), ACCOUNT_TTL, fresh, lambda k=kind, e=exe: check_account(k, e)))
+        else:
+            row.update(state="missing", detail=f"没有找到命令 {ag['cmd'][0]}")
+        if ag.get("quota_probe") == "codex":
+            snap = codex_rate_snapshot() or {}
+            for win, label in (("primary", "5 小时"), ("secondary", "本周")):
+                w = snap.get(win)
+                if w and w.get("resets_at", 0) > now.timestamp():
+                    row["quota"].append({"label": label, "used": round(float(w["used_percent"])),
+                                         "resets": dt.datetime.fromtimestamp(w["resets_at"]).astimezone().isoformat(timespec="minutes")})
+        row["blocked"] = quota_block(ctx, name, now)
+        accounts[kind] = row
+
+    providers = []
+    table = ctx.cfg.get("providers")
+    for pid, conf in (table if isinstance(table, dict) and table else DEFAULT_PROVIDERS).items():
+        if not isinstance(conf, dict) or not conf.get("key_env"):
+            continue
+        env = str(conf["key_env"])
+        key = (os.environ.get(env) or "").strip()
+        row = {"id": pid, "label": conf.get("label") or pid, "key_env": env, "configured": bool(key),
+               "tail": key[-4:] if len(key) >= 12 else "", "balance": None}
+        if key and conf.get("balance") == "deepseek":
+            digest = hashlib.sha256(key.encode()).hexdigest()[:12]   # 缓存键不放 key 本身
+            row["balance"] = _cached(("balance", pid, digest), BALANCE_TTL, fresh, lambda k=key: deepseek_balance(k))
+        providers.append(row)
+
+    since = now - dt.timedelta(days=7)
+    usage: dict[str, dict] = {}
+    for run in ctx.list_runs():
+        created = parse_iso(run.get("created"))
+        if not created or created < since or run.get("agent") == "selftest":
+            continue
+        u = usage.setdefault(run["agent"], {"agent": run["agent"], "runs": 0, "failed": 0, "seconds": 0})
+        u["runs"] += 1
+        u["failed"] += run.get("status") in ("failed", "lost") and not run.get("handed_to_agent")   # 额度交接不算失败
+        a, b = parse_iso(run.get("started") or run.get("created")), parse_iso(run.get("ended"))
+        if a and b:
+            u["seconds"] += max(0, int((b - a).total_seconds()))
+    return {"accounts": list(accounts.values()), "providers": providers,
+            "usage": sorted(usage.values(), key=lambda u: -u["seconds"]),
+            "platform": "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "linux",
+            "checked": now.isoformat(timespec="seconds")}
+
+
+def open_login_terminal(kind: str) -> dict:
+    """新开一个终端窗口运行官方登录命令。命令只来自上面的固定表，不接受请求里传来的内容。"""
+    spec = ACCOUNT_KINDS.get(kind)
+    if not spec:
+        return {"ok": False, "error": "不认识的账号类型"}
+    if not shutil.which(kind):
+        return {"ok": False, "error": f"没有找到命令 {kind}，先安装它"}
+    words = [kind, *spec["login"]]
+    line = " ".join(words)
+    try:
+        if os.name == "nt":
+            subprocess.Popen(["cmd.exe", "/k", *words], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{line}"',
+                              "-e", 'tell application "Terminal" to activate'])
+        else:
+            term = next((t for t in ("x-terminal-emulator", "gnome-terminal", "konsole", "xterm") if shutil.which(t)), None)
+            if not term:
+                return {"ok": False, "error": f"没找到可用的终端程序，请自己打开终端运行：{line}", "command": line}
+            subprocess.Popen([term, "--", *words] if term == "gnome-terminal" else [term, "-e", line])
+    except OSError as e:
+        return {"ok": False, "error": f"打开终端失败：{e}。请自己打开终端运行：{line}", "command": line}
+    with _account_lock:      # 登录完要立刻看到新状态
+        for key in [k for k in _account_cache if k[0] == "account" and k[1] == kind]:
+            _account_cache.pop(key, None)
+    return {"ok": True, "command": line}
+
+
 def cmd_doctor(ctx: Ctx, a):
     print(f"Python  {sys.version.split()[0]}  ✓")
     print(f"项目    {ctx.root}")
@@ -2475,7 +2678,7 @@ def make_handler(state_or_ctx):
                 except (OSError, RuntimeError):
                     return self._send(404, b"not found", "text/plain")
                 return self._send(200, body, f"image/{ext}", cache="public, max-age=3600")
-            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count"):
+            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count", "/api/accounts"):
                 return self._send(404, b"not found", "text/plain")
             q = parse_qs(u.query, keep_blank_values=True)
             ctx = self._ctx(q)
@@ -2483,10 +2686,14 @@ def make_handler(state_or_ctx):
                 return
             if u.path == "/api/history/count":
                 return self._json(history_counts(ctx))
-            if u.path in ("/api/runs", "/api/doctor"):
+            if u.path in ("/api/runs", "/api/doctor", "/api/accounts"):
                 cfg, error = _dashboard_config(ctx)
                 if error is not None:
                     return self._json({"error": "bad_config", "detail": error}, 422)
+                if u.path == "/api/accounts":
+                    ctx = Ctx(ctx.root)
+                    ctx._cfg = cfg
+                    return self._json(accounts_report(ctx, fresh=q.get("fresh", [""])[0] == "1"))
                 if u.path == "/api/doctor":
                     ctx = Ctx(ctx.root)
                     ctx._cfg = cfg
@@ -2596,6 +2803,11 @@ def make_handler(state_or_ctx):
                 if not isinstance(rid, str) or not re.fullmatch(r"[\w-]+", rid) or not ctx.run_path(rid).exists():
                     return self._json({"error": "no such run"}, 404)
                 return self._json({"message": stop_run(ctx, rid)})
+            if u.path == "/api/accounts/login":
+                kind = data.get("kind")
+                if not isinstance(kind, str) or kind not in ACCOUNT_KINDS:
+                    return self._json({"ok": False, "error": "不认识的账号类型"}, 400)
+                return self._json(open_login_terminal(kind))
             if u.path == "/api/selftest":
                 if "project" in data and not isinstance(data["project"], str):
                     return self._json({"error": "not_found"}, 404)

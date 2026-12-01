@@ -92,9 +92,35 @@ python 这个仓库的路径\orch.py dashboard # 打开看板，这个窗口保�
 
 两点要知道：
 
-- 这个插件是装在你的 Claude Code 上的，不只对总指挥生效。Orch 的分支审查（`claude-review`）也是用 `claude` 跑的，
-  它的会话同样会被插件记录。嫌杂的话，在 Mem 里按来源筛掉。
+- 这个插件是装在你的 Claude Code 上的，你平时所有的 `claude` 会话都会带上它。Orch 的分支审查（`claude-review`）
+  调用时加了不存会话、不加载 MCP 的参数，按理不会进 Mem；如果发现还是有，在 Mem 里按来源筛掉。
 - 记忆只在你本机，但 Claude 摘进派活单的内容会随派活发给 Codex、Gemini、DeepSeek。`CLAUDE.md` 里已经写明私人信息不进派活单。
+
+## 7. 账号与额度
+
+看板里「按成员 | 按任务」那一行的右边有个「账号与额度」按钮，点开能看到：
+
+- **订阅账号**：Claude、ChatGPT（Codex）、Gemini（Antigravity）各自登没登录。点「登录」会新开一个终端窗口，
+  里面已经在运行官方的登录命令（`claude auth login`、`codex login`、`agy`），照提示完成后回来点「重新检测」。
+  Codex 还会显示 5 小时和本周的额度用了多少。
+- **API key**：每家配没配、末 4 位、余额。目前只有 DeepSeek 能查余额。
+- **这个项目近 7 天**：每个成员跑了几次、失败几次、总共用了多久。
+
+key 的设置方式：orch 不保存 key，只读环境变量。在 PowerShell 里运行（面板上有复制按钮）：
+
+```powershell
+setx DEEPSEEK_API_KEY "你的key"
+```
+
+然后**关掉看板重新启动**，它才读得到新设的变量。想加别的服务商，在项目的 `agents.toml` 里加一节 `[providers.xxx]`，
+写上 `label` 和 `key_env`；`agents.toml` 末尾有注释掉的例子。
+
+几个限制：
+
+- Gemini 的登录状态查不到。Antigravity 没有提供查询命令，面板会显示「查不到」，派一句话过去才知道。
+- Claude 和 Gemini 没有额度数据，只有 Codex 有。
+- 用量只统计次数和时长，不是 token 数或金额。金额只有 DeepSeek 的余额这一项。
+- 这里的 key 只用来查余额。DeepSeek 成员（`dsh`）实际用哪个 key，由它自己的配置决定。
 
 ## 这个分支相对原仓库改了什么
 
@@ -106,5 +132,6 @@ python 这个仓库的路径\orch.py dashboard # 打开看板，这个窗口保�
 - 新增了这份说明。
 - 看板加了「按任务」视图，`orch run` 加了 `--task`（见 `plans/2026-11-30-task-view-claude.md`）。
 - `CLAUDE.md` 的流程里加了「记忆」一节，让总指挥读写 Nowledge Mem。
+- 看板加了「账号与额度」面板（见 `plans/2026-12-01-accounts-claude.md`）。
 
 `desktop.py` 没有改动。
