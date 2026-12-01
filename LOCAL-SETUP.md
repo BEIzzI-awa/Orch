@@ -66,6 +66,36 @@ python 这个仓库的路径\orch.py dashboard # 打开看板，这个窗口保�
 另开一个终端，在你的项目里运行 `claude`，直接说需求。`CLAUDE.md` 里已经写好流程，
 它会自己调用 `orch plan`、`orch dispatch`，你在看板上看进度。
 
+## 6. 接上 Nowledge Mem（可选）
+
+只让总指挥读写记忆：Claude 在写方案前查以前的决定，方案裁定后和验收通过后各存一条。
+其他成员不碰记忆，需要的背景由 Claude 摘进派活单。流程已经写在 `CLAUDE.md` 的「记忆」一节，装好下面这些就会生效。
+
+1. 确认 Nowledge Mem 桌面应用开着，命令行可用：
+
+   ```powershell
+   nmem status
+   ```
+
+   Windows 上装了桌面应用就自带 `nmem`。提示找不到命令的话，重开一个 PowerShell 窗口再试。
+
+2. 给 Claude Code 装上 Mem 的插件。在项目里运行 `claude`，把这句话发给它：
+
+   ```
+   Read https://mem.nowledge.co/SKILL.md and follow the instructions to install or update Nowledge Mem for the AI tool I am using.
+   ```
+
+   这是 Nowledge Mem 官方给的安装方式，它会按步骤装好插件。
+
+3. 已经用 `orch init` 初始化过的项目，运行 `python 这个仓库的路径\orch.py init --update-claude`，把 `CLAUDE.md` 里的流程更新到带「记忆」一节的版本。
+   它只替换 orch 自己那一段，你在 `CLAUDE.md` 里写的其他内容不动。新项目直接 `init` 就是新版。
+
+两点要知道：
+
+- 这个插件是装在你的 Claude Code 上的，不只对总指挥生效。Orch 的分支审查（`claude-review`）也是用 `claude` 跑的，
+  它的会话同样会被插件记录。嫌杂的话，在 Mem 里按来源筛掉。
+- 记忆只在你本机，但 Claude 摘进派活单的内容会随派活发给 Codex、Gemini、DeepSeek。`CLAUDE.md` 里已经写明私人信息不进派活单。
+
 ## 这个分支相对原仓库改了什么
 
 - 根目录的 `agents.toml` 和 `CLAUDE.md` 换成了 `orch init` 生成的干净默认值。
@@ -74,5 +104,7 @@ python 这个仓库的路径\orch.py dashboard # 打开看板，这个窗口保�
   还会改 Codex 的配置。
 - `test-agents.ps1` 里补上了 Codex 的连通测试。
 - 新增了这份说明。
+- 看板加了「按任务」视图，`orch run` 加了 `--task`（见 `plans/2026-11-30-task-view-claude.md`）。
+- `CLAUDE.md` 的流程里加了「记忆」一节，让总指挥读写 Nowledge Mem。
 
-`orch.py`、`dashboard.html`、`desktop.py` 没有改动。
+`desktop.py` 没有改动。

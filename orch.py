@@ -210,7 +210,7 @@ CLAUDE_SECTION = """\
 用户会在网页看板（`python orch.py dashboard`）上实时看每个 agent 在做什么。
 
 ### 流程
-1. 用户说出需求 → Claude 读代码，写大框架方案（架构 + 视觉/交互设计）到 `plans/<日期>-claude.md`。
+1. 用户说出需求 → Claude 读代码（装了 Nowledge Mem 的话，先按下面「记忆」一节查一遍以前的决定），写大框架方案（架构 + 视觉/交互设计）到 `plans/<日期>-claude.md`。
 2. 同时运行 `python orch.py plan "<需求的完整描述>" --bg`，让 Gemini 独立出并列方案（侧重设计灵感和文案），
    再用 `python orch.py wait <id>` 等结果（输出在 `plans/` 里）。
 3. 把两份整理成 `plans/<日期>-options.md`：方案 A（Claude）和方案 B（Gemini）并排对比，
@@ -229,6 +229,16 @@ CLAUDE_SECTION = """\
 ### 共享设计规范
 - `agents.toml` 的 `skills_index` 默认用 `{builtin_skills}` 指向随 orch 分发的 skills 索引。plan/dispatch/run 会在任务末尾附上入口路径（`run --no-skills` 可关）。
 - 做界面、视觉、动效、视频、图表或文案前，先读索引里的 `design` 入口。Claude 写方案与派活单时注明用到的 skill，验收时对照设计检查清单。
+
+### 记忆（Nowledge Mem，只有总指挥读写）
+本机装了 Nowledge Mem 才做这一节。`nmem status` 连不上、也没有它的 MCP 工具时直接跳过，不要因此停下流程。
+- **开工前查**：写方案前，用项目名和需求里的关键词搜以前的决定和踩过的坑（MCP 的 `memory_search`，或 `nmem --json m search "<关键词>"`）。
+  用得上的写进方案的「背景」，并注明来自记忆。
+- **派活单里带背景**：其他成员不读写记忆。执行者需要知道的旧决定、约定和坑，由 Claude 摘成几句写进派活单。
+  只摘和这张单有关的，不整段照搬；记忆里的私人信息不进派活单、方案或 prompt。
+- **定下来就存**：用户裁定方案后、验收通过后，各存一条（MCP 的 `memory_add`，或 `nmem m add "<内容>" --title "<标题>" -l <项目名> -l orch`）：
+  定了什么、为什么、放弃了什么、踩了什么坑。一条只说一件事。谁跑了几分钟这类流水不存，看板上有。
+- 记忆可能过时。和代码现状对不上时以代码为准，并把那条记忆改正。
 
 ### 规则
 - plan/run/review 的长任务加 `--bg`，然后用 `wait`（单次默认等 9 分钟）。
@@ -1493,7 +1503,7 @@ def print_result(ctx: Ctx, rec: dict):
 
 # ───────────────────────── 命令实现 ─────────────────────────
 
-def init_project(root: Path) -> list[str]:
+def init_project(root: Path, update_claude: bool = False) -> list[str]:
     ctx = Ctx(root)
     root = ctx.root
     for d in (ctx.orch, ctx.runs, ctx.logs, ctx.plans, ctx.tasks, ctx.receipts, ctx.reviews):
@@ -1514,6 +1524,13 @@ def init_project(root: Path) -> list[str]:
         section = CLAUDE_SECTION.replace("python orch.py", cli_name())
         cm.write_text(existing + sep + section, encoding="utf-8")
         made.append("CLAUDE.md")
+    elif update_claude:
+        # 只换两个标记之间的那一段，标记外面用户自己写的内容不动。
+        section = CLAUDE_SECTION.replace("python orch.py", cli_name())
+        fresh = re.sub(r"<!-- orch:start -->.*?<!-- orch:end -->\n?", lambda _m: section, existing, count=1, flags=re.S)
+        if fresh != existing:
+            cm.write_text(fresh, encoding="utf-8")
+            made.append("CLAUDE.md（工作流说明已更新到当前版本）")
     gi = root / ".gitignore"
     gtxt = gi.read_text(encoding="utf-8") if gi.exists() else ""
     need = [x for x in (".orch/", "logs/") if x not in gtxt.splitlines()]
@@ -1525,7 +1542,7 @@ def init_project(root: Path) -> list[str]:
 
 
 def cmd_init(ctx: Ctx, a):
-    made = init_project(ctx.root)
+    made = init_project(ctx.root, update_claude=getattr(a, "update_claude", False))
     print(f"✓ 初始化完成：{ctx.root}")
     for m in made:
         print(f"  + {m}" + ("（追加了工作流说明）" if m == "CLAUDE.md" else ""))
@@ -2768,7 +2785,9 @@ def main():
     p.add_argument("--root", help="项目根目录（默认：从当前目录向上找 agents.toml）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("init", help="在当前目录初始化")
+    s = sub.add_parser("init", help="在当前目录初始化")
+    s.add_argument("--update-claude", action="store_true",
+                   help="CLAUDE.md 里已经有 orch 的工作流说明时，把它更新到当前版本（只换标记之间的部分）")
     sub.add_parser("doctor", help="检查配置和各个 CLI")
 
     s = sub.add_parser("run", help="通用调用某个 agent")
