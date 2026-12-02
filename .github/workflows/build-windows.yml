@@ -54,12 +54,13 @@ jobs:
             choco install innosetup --yes --no-progress
           }
 
-      # build.ps1 默认用 py -3.13 找 Python，那可能是机器上另一份没装依赖的。这里指定用上面装好依赖的这一份。
+      # build.ps1 默认用 py -3.13 找 Python，那可能是机器上另一份没装依赖的。
+      # 这里用完整路径指定上面装好依赖的这一份（只写 python 会匹配到机器上的好几个）。
       - name: Build (PyInstaller + smoke test + installer)
         shell: pwsh
-        env:
-          ORCH_PYTHON: python
-        run: ./build.ps1
+        run: |
+          $env:ORCH_PYTHON = Join-Path $env:pythonLocation 'python.exe'
+          ./build.ps1
 
       - name: Upload installer and portable zip
         uses: actions/upload-artifact@v4
