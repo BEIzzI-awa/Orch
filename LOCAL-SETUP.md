@@ -122,6 +122,19 @@ setx DEEPSEEK_API_KEY "你的key"
 - 用量只统计次数和时长，不是 token 数或金额。金额只有 DeepSeek 的余额这一项。
 - 这里的 key 只用来查余额。DeepSeek 成员（`dsh`）实际用哪个 key，由它自己的配置决定。
 
+## 8. 打包成 exe
+
+不用在本机装打包工具。仓库里有一个 GitHub Actions 工作流（`.github/workflows/build-windows.yml`），
+在 GitHub 的 Windows 机器上跑测试、运行 `build.ps1`，产出安装包和便携版。
+
+- 每次往 `local-setup` 推送代码会自动打一次；也可以在仓库的 Actions 页面选「Build Windows」，点 Run workflow 手动打。
+- 打完后进那次运行的页面，底部 Artifacts 里下载 `Orch-windows-<提交号>`。解压后有两个文件：
+  `Orch-Setup-<版本>-win64.exe`（安装包）和 `Orch-Portable-<版本>-win64.zip`（解压即用）。
+- 产物保留 30 天，过期了重新打一次即可。
+- 安装包没有代码签名，第一次运行 Windows 会提示「未知发布者」，点「更多信息」再点「仍要运行」。
+
+想在本机打包也可以：装 Python 3.13、Inno Setup 6，`pip install pyinstaller pywebview pystray Pillow`，然后运行 `.\build.ps1`。
+
 ## 这个分支相对原仓库改了什么
 
 - 根目录的 `agents.toml` 和 `CLAUDE.md` 换成了 `orch init` 生成的干净默认值。
@@ -133,5 +146,6 @@ setx DEEPSEEK_API_KEY "你的key"
 - 看板加了「按任务」视图，`orch run` 加了 `--task`（见 `plans/2026-11-30-task-view-claude.md`）。
 - `CLAUDE.md` 的流程里加了「记忆」一节，让总指挥读写 Nowledge Mem。
 - 看板加了「账号与额度」面板（见 `plans/2026-12-01-accounts-claude.md`）。
+- 加了在 GitHub 上打包 Windows 安装包的工作流；顺带修了 `test_follow` 里一处在 Windows 短路径下误报的断言。
 
 `desktop.py` 没有改动。
