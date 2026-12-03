@@ -1,0 +1,11 @@
+{
+  "task": "tasks/console-ui.md",
+  "status": "partial",
+  "files_changed": ["dashboard.html", "receipts/console-ui.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_console_ui tests.test_glass_ui tests.test_dashboard tests.test_desktop_shell -v",
+    "passed": false,
+    "summary": "沙箱 PATH 无 python，直接调用本机 Python 3.11、3.13 都返回 Access is denied，unittest 未运行。Node 静态检查和模拟桥接通过，覆盖现有 ID、离线约束、输出游标、输入次序、项目保护、权限确认、长回复完成、错误卡和设置差量提交。git diff --check 通过。无头 Chrome 未能完成渲染，1440px 与 375px 截图及真实桌面交互待验。"
+  },
+  "notes": "1440px 起采用左角色、指挥席、中间看板、右角色四列。1200–1439px 展开指挥席时把右角色收到顶部徽标，含设计稿未单列的 1400–1439px。1200px 以下默认收起，展开后使用 min(520px, 92vw) 的左侧覆层。停靠宽度取设置，鼠标和键盘可调 360–640px。网页副屏只显示 Claude 状态与桌面版提示。桌面端按需加载本地 xterm、样式和 FitAddon。单路 console_poll(seq, 400) 按 seq 增量回放并校验 project_id，换项目或会话时重置游标。onData 按顺序调用 console_write，尺寸变化后通过 FitAddon 与 console_resize 同步。终端焦点中 Esc 交给 CLI，Ctrl+C 有选区时复制、无选区时交给 CLI。自动跟随时若终端聚焦、写入在途或最近两秒有输入，保持原绑定并提供「切过去看」。拆出和收回重新接上后台同一项目会话。倾听时暖橙边光、立绘微倾且暂停呼吸，不弹气泡。回应时切 working 差分、显示计时并交替播放接令气泡。待确认时显示琥珀边光、菱形、确认气泡和项目徽标。有任务时顶部提供进度行并可打开日志。超过十秒的回复结束后显示 done 差分十五秒并光扫一次。减少动态效果时保留文字和颜色反馈。设置通过 GET 读取，POST 使用 X-Orch 并只发变化字段。联调采用 console-core 当前按窗口绑定的终端接口。当前 desktop.py 的 toggle_pin 仍操作主窗，副窗按钮接入该接口但副窗自身置顶待 console-core 补齐；副窗原生尺寸尚为 740×540、最小 360×280，与方案的 520×680、最小 400×480 不同。中文输入法、真实 Claude 会话回放及原生副窗验收待主控本机验证。"
+}

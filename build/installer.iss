@@ -102,6 +102,7 @@ Filename: "{sys}\notepad.exe"; Parameters: """{app}\_internal\docs\QUICKSTART.md
 [Code]
 const
   UserEnvironment = 'Environment';
+  UserRunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   WebView2Download = 'https://developer.microsoft.com/microsoft-edge/webview2/';
   WebView2Key = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
 
@@ -219,7 +220,12 @@ var
   DataDir: String;
 begin
   if CurUninstallStep = usUninstall then
+  begin
     UpdateUserPath(False);
+    if RegValueExists(HKCU, UserRunKey, 'Orch') then
+      if not RegDeleteValue(HKCU, UserRunKey, 'Orch') then
+        Log('无法移除 Orch 的开机启动项。');
+  end;
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent() then
     Exit;
 

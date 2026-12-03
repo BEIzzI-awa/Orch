@@ -6,17 +6,21 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
+import base64
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
 import webbrowser
+from functools import wraps
 from pathlib import Path
+
+from console import ConsolePool, ConsoleSession, build_external_cmd
 
 DEFAULT_PORT = 8765
 MIN_W, MIN_H = 960, 640
@@ -28,6 +32,8 @@ DECISION_COLOR = "#F2C46D"
 APPROVED_COLOR = "#7BD88F"
 ERROR_COLOR = "#F06A6A"
 TERMINAL_RUN_STATUSES = {"done", "failed", "lost", "stopped"}
+APPROVAL_TITLE = "Claude 等你确认操作"
+_AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 _MUTEX_HANDLE = None
 _INSTANCE_OWNER = False
@@ -72,8 +78,23 @@ def clamp_geometry(geom: dict, work_areas: list[tuple[int, int, int, int]]) -> d
     return {"x": x, "y": y, "w": w, "h": h}
 
 
-def tray_state(workflow: dict) -> str:
+def autostart_command(exe_path) -> str:
+    return f'"{exe_path}" --tray'
+
+
+def _approval_sessions(console: dict | None) -> dict:
+    return {key: session for key, session in (console or {}).get("sessions", {}).items()
+            if session.get("state") == "awaiting_approval"}
+
+
+def _session_project_name(session: dict) -> str:
+    return Path(session.get("root") or "").name or "未选择项目"
+
+
+def tray_state(workflow: dict, console: dict | None = None) -> str:
     """托盘图标四态：执行中 > 异常 > 等拍板 > 待命。"""
+    if _approval_sessions(console):
+        return "decision"
     wf = workflow or {}
     try:
         active = int(wf.get("active_count") or 0)
@@ -89,8 +110,11 @@ def tray_state(workflow: dict) -> str:
     return "idle"
 
 
-def tray_detail(workflow: dict) -> str:
+def tray_detail(workflow: dict, console: dict | None = None) -> str:
     """按托盘四态返回悬停提示，可通过 workflow['project'] 附上项目名。"""
+    pending = next(iter(_approval_sessions(console).values()), None)
+    if pending is not None:
+        return f"orch · {APPROVAL_TITLE}（{_session_project_name(pending)}）"
     wf = workflow or {}
     state = tray_state(wf)
     if state == "busy":
@@ -245,6 +269,8 @@ def _work_areas() -> list[tuple[int, int, int, int]]:
     """所有显示器的工作区，主屏排第一。"""
     if os.name != "nt":
         return [(0, 0, 1920, 1040)]
+    import ctypes
+
     user32 = ctypes.windll.user32
 
     class RECT(ctypes.Structure):
@@ -278,6 +304,8 @@ def _work_areas() -> list[tuple[int, int, int, int]]:
 
 
 def _hwnd_matches_pid(hwnd: int) -> bool:
+    import ctypes
+
     user32 = ctypes.windll.user32
     pid = ctypes.c_ulong()
     user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
@@ -296,6 +324,8 @@ def _find_hwnd(window) -> int | None:
             continue
     if os.name != "nt":
         return None
+    import ctypes
+
     user32 = ctypes.windll.user32
     try:
         user32.FindWindowW.restype = ctypes.c_void_p
@@ -326,6 +356,8 @@ def _apply_dark_titlebar(hwnd: int | None, color: str = BG) -> None:
     if os.name != "nt" or not hwnd:
         return
     try:
+        import ctypes
+
         dwm = ctypes.windll.dwmapi
         on = ctypes.c_int(1)
         dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 20, ctypes.byref(on), ctypes.sizeof(on))
@@ -345,6 +377,7 @@ def _apply_window_icon(hwnd: int | None) -> list[int]:
     path = _brand_path("orch.ico")
     if not path.is_file():
         return []
+    import ctypes
 
     user32 = ctypes.windll.user32
     load = user32.LoadImageW
@@ -370,6 +403,8 @@ def _foreground_is(hwnd: int | None) -> bool:
     if os.name != "nt" or not hwnd:
         return False
     try:
+        import ctypes
+
         return int(ctypes.windll.user32.GetForegroundWindow()) == int(hwnd)
     except Exception:
         return False
@@ -399,6 +434,42 @@ class Api:
 
     def __init__(self, shell: "Shell"):
         self._shell = shell
+        self._bridge = threading.local()
+
+    def _bind_window(self, window, *, commander=False):
+        # The shared Api has an independent terminal selection for each calling window.
+        target = [None]
+
+        def bind(method):
+            @wraps(method)
+            def call(*args):
+                self._bridge.target = target
+                try:
+                    return method(*args)
+                finally:
+                    del self._bridge.target
+            return call
+
+        window.expose(*(bind(method) for method in (
+            self.console_start, self.console_write, self.console_resize,
+            self.console_poll, self.console_stop, self.console_restart,
+        )))
+        if commander:
+            def toggle_pin():
+                return self._shell.toggle_pin(window)
+
+            window.expose(toggle_pin)
+
+    def _terminal_ctx(self):
+        binding = getattr(self._bridge, "target", None)
+        if binding is None:
+            return self._shell.current_ctx()
+        if binding[0] is None:
+            binding[0] = self._shell.current_ctx()
+        return binding[0]
+
+    def _terminal_session(self):
+        return self._shell.console_for(self._terminal_ctx())
 
     def pick_folder(self):
         try:
@@ -457,9 +528,76 @@ class Api:
     def toggle_pin(self):
         return self._shell.toggle_pin()
 
+    def console_start(self, project_id=None, resume=None):
+        ctx = self._shell.current_ctx()
+        if project_id is not None and self._shell.state is not None:
+            if ctx is None or project_id != self._shell.orch.project_id(ctx.root):
+                ctx = self._shell.state.ctx_for(project_id)
+        result = self._shell.start_console(ctx, resume)
+        binding = getattr(self._bridge, "target", None)
+        if result["ok"] and binding is not None:
+            binding[0] = ctx
+        return result
+
+    def console_write(self, data):
+        _, session = self._terminal_session()
+        if self._shell.quitting or not isinstance(data, str) or session is None or not session.alive():
+            return False
+        try:
+            session.write(data)
+        except (EOFError, OSError):
+            return False
+        return True
+
+    def console_resize(self, cols, rows):
+        _, session = self._terminal_session()
+        if session is None or any(type(n) is not int or not 1 <= n <= 32767 for n in (cols, rows)):
+            return False
+        try:
+            session.resize(cols, rows)
+        except (EOFError, OSError):
+            return False
+        return True
+
+    def console_poll(self, since, wait_ms=400):
+        project_id, session = self._terminal_session()
+        available, reason = self._shell.console_pool.available()
+        data, seq, state = "", 0, "exited"
+        if session is not None:
+            cursor = max(0, since) if type(since) is int else 0
+            timeout = min(max(0, wait_ms), int(threading.TIMEOUT_MAX * 1000)) / 1000 if type(wait_ms) is int else 0
+            data, seq = session._poll(cursor, timeout)
+            state = session.state()
+        return {"data": data, "seq": seq, "state": state, "project_id": project_id,
+                "available": available, "reason": reason}
+
+    def console_stop(self):
+        with self._shell._console_lock:
+            project_id, session = self._terminal_session()
+            if session is None:
+                return False
+            self._shell.console_pool.stop(project_id)
+            return not session.alive()
+
+    def console_restart(self, resume=False):
+        with self._shell._console_lock:
+            ctx = self._terminal_ctx()
+            if ctx is not None:
+                self._shell.console_pool.stop(self._shell.orch.project_id(ctx.root))
+            return self._shell.start_console(ctx, resume)
+
+    def console_external(self):
+        return self._shell.external_console(self._shell.current_ctx())
+
+    def open_console_window(self):
+        return self._shell.open_console_window()
+
+    def dock_console_window(self):
+        return self._shell.dock_console_window()
+
 
 class Shell:
-    def __init__(self, orch, root: str | None):
+    def __init__(self, orch, root: str | None, *, tray_only: bool = False):
         self.orch = orch
         self.root = root
         self.app = orch.AppState()
@@ -468,7 +606,13 @@ class Shell:
         self.port = DEFAULT_PORT
         self.url = ""
         self.window = None
+        self.console_window = None
+        self.tray_only = tray_only
         self.tray = None
+        self.console_pool = ConsolePool()
+        self._console_lock = threading.RLock()
+        self._external_opened: set[str] = set()
+        self._console_window_lock = threading.Lock()
         self.api = Api(self)
         self.quitting = False
         self.owns_instance = False
@@ -477,6 +621,7 @@ class Shell:
         self._window_icons: list[int] = []
         self._geometry_saved = 0.0
         self._title = ""
+        self._console_title = ""
 
     # ── 项目 ──
     def current_ctx(self):
@@ -501,21 +646,106 @@ class Shell:
             p = Path(root).expanduser()
             if p.is_dir():
                 return orch.Ctx(p)
+        if self.app.settings()["restore_last_project"]:
+            try:
+                saved = self.app.data.get("active_project")
+                if saved and (Path(saved) / "agents.toml").is_file():
+                    return orch.Ctx(Path(saved))
+            except (OSError, TypeError, ValueError):
+                pass
         try:
             cwd = Path.cwd()
             if (cwd / "agents.toml").is_file():
                 return orch.Ctx(cwd)
         except Exception:
             pass
-        try:
-            saved = self.app.data.get("active_project")
-            if saved:
-                p = Path(str(saved))
-                if p.is_dir():
-                    return orch.Ctx(p)
-        except Exception:
-            pass
         return None
+
+    def console_for(self, ctx):
+        if ctx is None:
+            return None, None
+        key = self.orch.project_id(ctx.root)
+        return key, self.console_pool.get(key)
+
+    def console_summary(self) -> dict:
+        available, _ = self.console_pool.available()
+        return {"available": available, "sessions": self.console_pool.summary()}
+
+    def start_console(self, ctx, resume=None) -> dict:
+        with self._console_lock:
+            if self.quitting or ctx is None or not (ctx.root / "agents.toml").is_file():
+                return {"ok": False, "reason": "请先打开项目"}
+            available, reason = self.console_pool.available()
+            if not available:
+                return {"ok": False, "reason": reason}
+            if resume is None:
+                resume = self.app.settings()["console_resume"]
+            try:
+                session = self.console_pool.start(self.orch.project_id(ctx.root), str(ctx.root), resume)
+            except Exception as exc:
+                _log(f"启动 Claude 失败：{exc}")
+                return {"ok": False, "reason": f"启动 Claude 失败：{exc}"}
+            return {"ok": True, "project_id": session.project_id}
+
+    def external_console(self, ctx, *, automatic: bool = False) -> dict:
+        with self._console_lock:
+            if self.quitting or ctx is None or not (ctx.root / "agents.toml").is_file():
+                return {"ok": False, "reason": "请先打开项目"}
+            key = self.orch.project_id(ctx.root)
+            if automatic and key in self._external_opened:
+                return {"ok": True}
+            claude = shutil.which("claude")
+            if not claude:
+                return {"ok": False, "reason": "找不到 claude 命令"}
+            root = str(ctx.root)
+            wt = shutil.which("wt.exe")
+            command = build_external_cmd(root, claude, wt)
+            env = None
+            if not wt or Path(claude).suffix.lower() in (".cmd", ".bat"):
+                # PowerShell can invoke an npm shim or an executable whose path contains spaces.
+                script = "& '" + claude.replace("'", "''") + "'"
+                encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+                if wt:
+                    command[3:] = ["powershell.exe", "-NoExit", "-EncodedCommand", encoded]
+                else:
+                    command[-2:] = ["-EncodedCommand", encoded]
+                    # cmd expands the variable exactly once and receives the quoted directory.
+                    env = {**os.environ, "ORCH_CLAUDE_ROOT": f'"{root}"'}
+                    command[5] = "%ORCH_CLAUDE_ROOT%"
+            try:
+                subprocess.Popen(command, cwd=root, env=env,
+                                 creationflags=self.orch.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            except OSError as exc:
+                _log(f"打开外部终端失败：{exc}")
+                return {"ok": False, "reason": f"打开外部终端失败：{exc}"}
+            self._external_opened.add(key)
+            return {"ok": True}
+
+    def _project_opened(self, ctx):
+        if ctx is None or ctx.root.name.casefold() == "demo-project" or self.current_ctx() is not ctx:
+            return
+        settings = self.app.settings()
+        if settings["launch_claude"] == "embedded":
+            self.start_console(ctx, settings["console_resume"])
+        elif settings["launch_claude"] == "external":
+            self.external_console(ctx, automatic=True)
+
+    def _settings_changed(self, settings):
+        if not self.orch.is_frozen() or os.name != "nt":
+            _log("源码运行时跳过系统开机自启设置")
+            return
+        import winreg
+
+        try:
+            if settings["autostart_tray"]:
+                with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                    winreg.SetValueEx(key, "Orch", 0, winreg.REG_SZ, autostart_command(sys.executable))
+            else:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                    winreg.DeleteValue(key, "Orch")
+        except FileNotFoundError:
+            if settings["autostart_tray"]:
+                raise
 
     def preferred_port(self) -> int:
         try:
@@ -532,6 +762,11 @@ class Shell:
         self.state = self.orch.DashboardState(ctx, mode="desktop", app=self.app)
         self.state.hooks["focus"] = self._focus_hook
         self.state.hooks["mode"] = self._mode_hook
+        self.state.hooks["console_summary"] = self.console_summary
+        self.state.hooks["project_opened"] = self._project_opened
+        self.state.hooks["settings_changed"] = self._settings_changed
+        if not self.tray_only and ctx is not None and (ctx.root / "agents.toml").is_file():
+            self.app._touch_project(ctx.root, activate=True)
         try:
             self._take_over_web_dashboard(self.preferred_port())
             self.server, self.port = self.orch.start_server(self.state, self.preferred_port())
@@ -552,7 +787,9 @@ class Shell:
             min_size=(MIN_W, MIN_H), background_color=BG,
             maximized=bool(win_state.get("maximized")),
             on_top=bool(win_state.get("pinned")),
+            hidden=self.tray_only,
         )
+        self.api._bind_window(self.window)
         self.window.events.loaded += self._on_loaded
         self.window.events.closing += self._on_closing
         self.window.events.moved += self._on_geometry_event
@@ -586,6 +823,8 @@ class Shell:
 
     def _after_start(self):
         threading.Thread(target=self._apply_titlebar_loop, daemon=True).start()
+        if not self.tray_only:
+            self._project_opened(self.current_ctx())
 
     def _apply_titlebar_loop(self):
         for _ in range(50):
@@ -639,32 +878,97 @@ class Shell:
         name = self.project_name()
         return f"orch · {name}" if name else "orch"
 
+    def _console_window_title(self) -> str:
+        name = self.project_name()
+        return f"orch · 指挥席（{name}）" if name else "orch · 指挥席"
+
     def _sync_title(self):
         title = self._window_title()
-        if title == self._title or self.window is None:
-            return
-        self._title = title
-        try:
-            self.window.set_title(title)
-        except Exception:
-            pass
+        if self.window is not None and title != self._title:
+            self._title = title
+            try:
+                self.window.set_title(title)
+            except Exception:
+                pass
+        window = self.console_window
+        if window is not None:
+            title = self._console_window_title()
+            if title != self._console_title:
+                try:
+                    window.set_title(title)
+                except Exception:
+                    pass
+                else:
+                    if window is self.console_window:
+                        self._console_title = title
 
     def show_window(self):
-        if self.window is None:
+        self._show_window(self.window, self.hwnd)
+        self._sync_title()
+
+    def _show_window(self, window, hwnd=None):
+        if window is None:
             return
         try:
-            self.window.show()
+            window.show()
         except Exception:
             pass
-        hwnd = self.hwnd or _find_hwnd(self.window)
+        hwnd = hwnd or _find_hwnd(window)
         if hwnd and os.name == "nt":
             try:
+                import ctypes
+
                 user32 = ctypes.windll.user32
                 user32.ShowWindow(ctypes.c_void_p(hwnd), 9)
                 user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
             except Exception:
                 pass
-        self._sync_title()
+
+    def open_console_window(self):
+        with self._console_window_lock:
+            if self.quitting or self.window is None or not self.url:
+                return False
+            window = self.console_window
+            if window is None:
+                try:
+                    import webview
+
+                    title = self._console_window_title()
+                    window = webview.create_window(title, self.url + "?view=commander",
+                                                   js_api=self.api, width=520, height=680,
+                                                   min_size=(400, 480), background_color=BG)
+                except Exception as exc:
+                    _log(f"打开独立指挥席失败：{exc}")
+                    return False
+                if window is None:
+                    return False
+                self.api._bind_window(window, commander=True)
+                self._console_title = title
+                self.console_window = window
+                window.events.closed += lambda: self._console_window_closed(window)
+                return True
+        self._show_window(window)
+        return True
+
+    def _console_window_closed(self, window):
+        with self._console_window_lock:
+            if window is not self.console_window:
+                return
+            self.console_window = None
+        if not self.quitting:
+            self.show_window()
+            try:
+                self.window.evaluate_js("window.dispatchEvent(new StorageEvent('storage', {key: 'orch.commanderDock'}))")
+            except Exception:
+                pass
+
+    def dock_console_window(self):
+        window = self.console_window
+        if window is not None:
+            window.destroy()
+        else:
+            self.show_window()
+        return True
 
     def _hide_window(self):
         if self.window is not None:
@@ -679,20 +983,24 @@ class Shell:
         except Exception as exc:
             _log(f"打开浏览器失败：{exc}")
 
-    def toggle_pin(self) -> bool:
-        if self.window is None:
+    def toggle_pin(self, window=None) -> bool:
+        persist = window is None
+        if persist:
+            window = self.window
+        if window is None:
             return False
         try:
-            pinned = not bool(self.window.on_top)
-            self.window.on_top = pinned
+            pinned = not bool(window.on_top)
+            window.on_top = pinned
         except Exception:
             pinned = False
-        try:
-            win = self.app.data.setdefault("window", {})
-            win["pinned"] = pinned
-            self.app.save()
-        except Exception:
-            pass
+        if persist:
+            try:
+                win = self.app.data.setdefault("window", {})
+                win["pinned"] = pinned
+                self.app.save()
+            except Exception:
+                pass
         return pinned
 
     def _focus_hook(self, path=None, run_id=None):
@@ -736,17 +1044,43 @@ class Shell:
             return 0
 
     def request_quit(self):
-        """有任务在跑时先让页面确认；页面不可用就直接退出。"""
+        """有后台任务或活跃 Claude 会话时，先询问再退出。"""
         count = self._active_count()
-        if count > 0 and self.window is not None:
+        consoles = self._active_console_count()
+        if (count or consoles) and self.window is not None:
             self.show_window()
+            description = ""
+            if consoles and count:
+                description = (f"当前有 {count} 项后台任务在跑，且 {consoles} 个项目里还有活跃的 Claude 会话。"
+                               "退出后，后台派出的 agent 会继续完成，内置 Claude 会话会优雅结束"
+                               "（下次可用「继续上次对话」接上）。")
+            elif consoles:
+                description = (f"当前有 {consoles} 个活跃的 Claude 会话，退出后将优雅结束。"
+                               "对话记录已由 Claude Code 保存，下次可继续。")
             try:
-                self.window.evaluate_js(
-                    "window.orchDesk && window.orchDesk.askQuit(%d)" % count)
-                return
+                opened = self.window.evaluate_js(f"""(() => {{
+                    const ui = window.orchDesk;
+                    if (!ui || typeof ui.askQuit !== 'function') return false;
+                    ui.askQuit({count}, {consoles});
+                    const description = document.getElementById('quit-desc');
+                    if ({consoles} && description) description.textContent = {json.dumps(description)};
+                    return true;
+                }})()""")
+                if opened:
+                    return
             except Exception as exc:
                 _log(f"页面退出确认失败：{exc}")
+            if consoles:
+                try:
+                    if not self.window.create_confirmation_dialog("退出 orch？", description):
+                        return
+                except Exception as exc:
+                    _log(f"退出确认失败：{exc}")
+                    return
         self.quit()
+
+    def _active_console_count(self) -> int:
+        return sum(item["alive"] for item in self.console_pool.summary().values())
 
     def _on_closing(self, *args):
         if self.quitting:
@@ -758,8 +1092,8 @@ class Shell:
             self._hide_window()
             return False
         if behavior == "quit":
-            if self._active_count() > 0:
-                self.request_quit()
+            if self._active_count() or self._active_console_count():
+                threading.Thread(target=self.request_quit, daemon=True).start()
                 return False
             self.quitting = True
             return True
@@ -785,12 +1119,19 @@ class Shell:
             self.request_quit()
 
     def quit(self):
-        if self.quitting:
-            return
-        self.quitting = True
+        with self._console_lock:
+            if self.quitting:
+                return
+            self.quitting = True
+        self.console_pool.shutdown_all(3.0)
         self._save_geometry()
         if self.tray is not None:
             self.tray.stop()
+        if self.console_window is not None:
+            try:
+                self.console_window.destroy()
+            except Exception:
+                pass
         if self.window is not None:
             try:
                 self.window.destroy()
@@ -847,14 +1188,15 @@ class Shell:
 
     def _fallback_browser(self, exc: Exception):
         notice = "需要 Microsoft Edge WebView2 才能显示窗口。已在浏览器里打开看板。"
-        _log(notice)
-        self.open_in_browser()
-        if self.tray is not None:
+        if not self.tray_only:
+            _log(notice)
+            self.open_in_browser()
+        if self.tray is not None and not self.tray_only:
             try:
                 self.tray.set_notice(notice)
             except Exception:
                 pass
-        else:
+        elif self.tray is None:
             _log("托盘也不可用，按 Ctrl+C 退出")
         try:
             while not self.quitting:
@@ -864,9 +1206,15 @@ class Shell:
 
     # ── 清理 ──
     def cleanup(self):
+        with self._console_lock:
+            self.quitting = True
+            self.console_pool.shutdown_all(3.0)
         self._save_geometry()
-        for icon in self._window_icons:
-            ctypes.windll.user32.DestroyIcon(ctypes.c_void_p(icon))
+        if self._window_icons:
+            import ctypes
+
+            for icon in self._window_icons:
+                ctypes.windll.user32.DestroyIcon(ctypes.c_void_p(icon))
         self._window_icons.clear()
         if self.tray is not None:
             self.tray.stop()
@@ -887,12 +1235,15 @@ class Tray:
         self._stop = threading.Event()
         self._image_state = ""
         self._color = ""
+        self._approval_notified: set[tuple[str, float | None]] = set()
+        self._approval_notice_root = None
 
     def start(self):
         pystray = self.pystray
         self._prime_seen(self.shell.current_ctx())
         self.icon = pystray.Icon("orch", make_tray_image("idle", IDLE_COLOR),
                                  tray_detail({}), menu=self._menu())
+        self._bind_notification_click()
         threading.Thread(target=self.icon.run, daemon=True, name="orch-tray").start()
         threading.Thread(target=self._loop, daemon=True, name="orch-tray-loop").start()
 
@@ -925,6 +1276,7 @@ class Tray:
         if self.icon is not None:
             try:
                 self.icon.title = text
+                self._approval_notice_root = None
                 self.icon.notify(text, "orch")
             except Exception:
                 pass
@@ -935,12 +1287,78 @@ class Tray:
         port = shell.port
         items = [
             pystray.MenuItem("打开指挥台", lambda: shell.show_window(), default=True),
+            pystray.MenuItem("打开独立指挥席", lambda: shell.open_console_window()),
+            pystray.MenuItem(f"在终端打开 Claude（{shell.project_name() or '未选择项目'}）",
+                             lambda: shell.api.console_external(), enabled=shell.current_ctx() is not None),
             pystray.MenuItem(f"在浏览器打开 (:{port})", lambda: shell.open_in_browser()),
             pystray.MenuItem("切换项目", pystray.Menu(*self._project_items())),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("退出 orch", lambda: shell.request_quit()),
         ]
         return pystray.Menu(*items)
+
+    def _bind_notification_click(self):
+        if os.name != "nt" or not hasattr(self.icon, "_message_handlers"):
+            return
+        try:
+            from pystray._util.win32 import WM_NOTIFY
+        except ImportError:
+            return
+
+        handlers = self.icon._message_handlers
+        original = handlers.get(WM_NOTIFY)
+        if original is None:
+            return
+
+        def on_notify(wparam, lparam):
+            # Win32 NIN_BALLOONUSERCLICK, delivered through pystray's icon callback.
+            root = self._approval_notice_root
+            if (lparam & 0xFFFF) == 0x405 and root:
+                threading.Thread(target=self._open_approval, args=(root,), daemon=True).start()
+            else:
+                original(wparam, lparam)
+
+        handlers[WM_NOTIFY] = on_notify
+
+    def _open_approval(self, root):
+        shell = self.shell
+        if shell.quitting:
+            return
+        existing = shell.console_window
+        ctx = shell.current_ctx()
+        if ctx is None or not _same_path(ctx.root, root):
+            try:
+                if not shell.state.switch(root).get("ok"):
+                    return
+            except (OSError, RuntimeError, ValueError) as exc:
+                _log(f"打开待确认项目失败：{exc}")
+                return
+        if shell.open_console_window():
+            if existing is not None and existing is shell.console_window:
+                # A notification is an explicit switch, including from a locked commander window.
+                shell.api._bind_window(existing, commander=True)
+                existing.load_url(shell.url + "?view=commander")
+        else:
+            shell.show_window()
+
+    def _notify_approval(self, pending, focused) -> bool:
+        waiting = {(key, session.get("started_at")): session for key, session in pending.items()}
+        self._approval_notified.intersection_update(waiting)
+        if focused:
+            return False
+        for episode, session in waiting.items():
+            if episode in self._approval_notified:
+                continue
+            name = _session_project_name(session)
+            self._approval_notice_root = session.get("root")
+            try:
+                self.icon.notify(f"{name} · 指挥席里有待批准的步骤，点此返回确认。", APPROVAL_TITLE)
+            except Exception:
+                self._approval_notice_root = None
+                return False
+            self._approval_notified.add(episode)
+            return True
+        return False
 
     def _project_items(self):
         pystray = self.pystray
@@ -1006,7 +1424,9 @@ class Tray:
             else:
                 self._prime_seen(ctx)
         wf = self._workflow(ctx) if ctx is not None else {}
-        state = tray_state(wf)
+        console = shell.console_summary()
+        pending = _approval_sessions(console)
+        state = tray_state(wf, console)
         color = IDLE_COLOR
         if state == "busy":
             try:
@@ -1018,8 +1438,9 @@ class Tray:
             except (Exception, SystemExit):
                 pass
         elif state == "decision":
-            color = {"approved": APPROVED_COLOR, "changes_requested": ERROR_COLOR}.get(
-                wf.get("stage"), DECISION_COLOR)
+            color = DECISION_COLOR if pending else {
+                "approved": APPROVED_COLOR, "changes_requested": ERROR_COLOR,
+            }.get(wf.get("stage"), DECISION_COLOR)
         elif state == "error":
             color = ERROR_COLOR
         if (state, color) != (self._image_state, self._color):
@@ -1030,7 +1451,7 @@ class Tray:
             except Exception:
                 pass
         name = shell.project_name()
-        tip = tray_detail({**wf, "project": name})
+        tip = tray_detail({**wf, "project": name}, console)
         self.notice = tip
         try:
             self.icon.title = tip
@@ -1042,14 +1463,19 @@ class Tray:
             self.icon.update_menu()
         except Exception:
             pass
-        if ctx is not None:
+        focused = _foreground_is(shell.hwnd)
+        if shell.console_window is not None and not focused:
+            focused = _foreground_is(_find_hwnd(shell.console_window))
+        if self._notify_approval(pending, focused):
+            return
+        if ctx is not None and not pending:
             runs = ctx.list_runs()
             events = notify_events(runs, self.seen, name)
             if events:
-                focused = _foreground_is(shell.hwnd) and getattr(shell.window, "visible", True)
-                if not focused:
+                if not (focused and getattr(shell.window, "visible", True)):
                     for title, body in events:
                         try:
+                            self._approval_notice_root = None
                             self.icon.notify(body, title)
                         except Exception:
                             pass
@@ -1062,6 +1488,8 @@ def _parse(argv: list[str]):
                                      description="orch 桌面指挥台")
     parser.add_argument("--root", default=None, help="项目目录")
     parser.add_argument("--smoke", action="store_true", help="起服务并确认 /api/runtime 后退出")
+    parser.add_argument("--tray", action="store_true", help="在系统托盘启动")
+    parser.add_argument("--console-selftest", action="store_true", help="验证内置终端能启动并读取输出")
     return parser.parse_args(argv)
 
 
@@ -1128,11 +1556,33 @@ def _focus_existing(orch, root: str | None) -> int:
     return 0
 
 
+def _console_selftest() -> int:
+    session = ConsoleSession("selftest", str(Path.cwd()), ["cmd", "/c", "echo orch-pty-ok"])
+    try:
+        session.start()
+        deadline = time.monotonic() + 10
+        seq = 0
+        while (remaining := deadline - time.monotonic()) > 0:
+            _, seq = session._poll(seq, remaining)
+            if "orch-pty-ok" in session.buffer.since(0)[0]:
+                return 0
+            if session._reader_done.is_set():
+                break
+        _log("内置终端自检失败：未读回 orch-pty-ok")
+    except Exception as exc:
+        _log(f"内置终端自检失败：{exc}")
+    finally:
+        session.stop(timeout=0.5)
+    return 1
+
+
 def _acquire_mutex():
     global _MUTEX_HANDLE
     if os.name != "nt":
         return True, False
     try:
+        import ctypes
+
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateMutexW.restype = ctypes.c_void_p
         kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
@@ -1153,6 +1603,8 @@ def _acquire_mutex():
 def main(root: str | None = None, argv: list[str] | None = None) -> int:
     args = _parse(list(sys.argv[1:] if argv is None else argv))
     root = root or args.root
+    if args.console_selftest:
+        return _console_selftest()
     import orch
 
     if args.smoke:
@@ -1162,9 +1614,9 @@ def main(root: str | None = None, argv: list[str] | None = None) -> int:
     if not ok:
         return 1
     if already:
-        return _focus_existing(orch, root)
+        return 0 if args.tray else _focus_existing(orch, root)
 
-    shell = Shell(orch, root)
+    shell = Shell(orch, root, tray_only=args.tray)
     try:
         return shell.start()
     except Exception as exc:

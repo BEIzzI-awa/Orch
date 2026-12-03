@@ -649,6 +649,160 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   .popover:not(.show),.follow-toast:not(.show),.toast:not(.show){transform:none}
   .follow-toast,.toast,.toast.show,.follow-toast.show{transform:translateX(-50%)}
 }
+/* ── Claude 指挥席 ─────────────────────────── */
+:root{--commander-width:420px}
+#commander-toggle,.commander-controls button,.commander-chips button,.commander-card button,
+.commander-progress,#settings-dialog button,#settings-dialog select{
+  min-height:32px;border-color:var(--line-interactive)
+}
+#commander-toggle{flex:none;background:transparent;white-space:nowrap}
+#commander-toggle[aria-expanded="true"]{background:var(--accent-weak)}
+.commander-dot{
+  display:inline-block;width:6px;height:6px;margin-right:var(--space-1);
+  border-radius:50%;background:var(--char-claude);vertical-align:middle
+}
+.commander-pane{
+  grid-area:commander;min-width:0;min-height:0;position:relative;display:flex;flex-direction:column;
+  background:var(--reading-bg);border:1px solid var(--line-2);border-radius:var(--radius-md);
+}
+body:has(.has-commander) #scrim.open{pointer-events:none}
+.commander-head,.commander-chips,.commander-status{
+  flex:none;display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2);
+  background:var(--panel);
+}
+.commander-head{flex-wrap:wrap;min-height:56px;border-radius:var(--radius-md) var(--radius-md) 0 0}
+.commander-identity{flex:1 1 120px;min-width:0;line-height:1.5}
+.commander-identity h2,.commander-card h3,#settings-dialog h2{margin:0;font-size:16px;font-weight:500}
+.commander-project-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1)}
+#commander-project{min-width:0;color:var(--muted);overflow-wrap:anywhere}
+#commander-follow-current{min-height:24px;padding-inline:var(--space-1);font-size:12px;border-color:var(--line-interactive)}
+#commander-mini-status{display:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.commander-controls,.commander-chips{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.commander-controls button,.commander-chips button{padding-inline:var(--space-2)}
+.commander-pane button:disabled,#settings-dialog :disabled{opacity:.55;cursor:default}
+.commander-pane button:active:not(:disabled),#settings-dialog button:active:not(:disabled){background:var(--accent-weak)}
+.commander-head,.commander-progress{border-bottom:1px solid var(--line-2)}
+.commander-status,.commander-chips{border-top:1px solid var(--line-2)}
+.commander-status{min-height:36px;color:var(--muted);font-variant-numeric:tabular-nums;border-radius:0 0 var(--radius-md) var(--radius-md)}
+.commander-status .commander-dot{flex:none;margin:0;background:var(--faint)}
+#commander-cancel-start{min-height:24px;margin-left:auto}
+.commander-pane[data-state="responding"] .commander-status .commander-dot{
+  background:var(--char-claude);animation:commander-pulse 2.4s ease-in-out infinite
+}
+@keyframes commander-pulse{50%{opacity:.45}}
+.commander-pane[data-state="awaiting_approval"] .commander-status,
+.commander-pane[data-state="awaiting_approval"] .commander-head{color:var(--warn)}
+.commander-pane[data-state="awaiting_approval"] .commander-head{border-bottom-color:var(--warn)}
+.commander-pane[data-state="awaiting_approval"] .commander-status .commander-dot{background:var(--warn);border-radius:0;transform:rotate(45deg)}
+.commander-progress{
+  position:relative;flex:none;text-align:left;border-radius:0;border-width:0 0 1px;
+  padding:var(--space-1) var(--space-2);background:var(--panel);font-variant-numeric:tabular-nums
+}
+.commander-body{position:relative;flex:1;min-height:0;min-width:0;display:flex;padding:var(--space-2)}
+#commander-term{flex:1;min-height:0;min-width:0;overflow:hidden}
+#commander-term .xterm{height:100%}
+#commander-term:focus-within{outline:2px solid var(--char-claude);outline-offset:2px}
+.commander-card{position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:center;overflow:auto;background:var(--reading-bg)}
+.commander-card-inner{display:grid;gap:var(--space-2);width:min(100%,400px);padding:var(--space-6) var(--space-4)}
+.commander-card p,#settings-dialog p{margin:0;color:var(--muted)}
+.commander-card code{font-family:var(--font-mono);color:var(--text);overflow-wrap:anywhere}
+.commander-card-actions{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-2)}
+.commander-resize{
+  position:absolute;z-index:2;top:0;bottom:0;right:-4px;width:6px;touch-action:none;cursor:col-resize
+}
+.commander-resize::after{content:"";position:absolute;inset:calc(50% - 16px) 2px;background:var(--line-interactive)}
+.commander-resize:hover::after,.commander-resize:focus-visible::after{background:var(--char-claude)}
+.commander-mini-avatar{display:none;width:40px;height:40px;border-radius:50%;overflow:hidden;background:var(--card);flex:none}
+.commander-mini-avatar img{width:100%;height:100%;object-fit:cover;object-position:50% 23%;transform:scale(1.7);transform-origin:50% 23%}
+.commander-controls button[aria-pressed="true"]{background:var(--accent-weak)}
+#commander-pin svg,#commander-lock svg{width:16px;height:16px;display:block}
+.commander-decision{
+  flex:none;font-size:12px;line-height:1.5;padding:0 6px;color:var(--warn);
+  border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:999px;white-space:nowrap
+}
+.char-badge[data-console="awaiting_approval"]{color:var(--warn);border-color:var(--warn)}
+.char-bay.char-claude[data-console]::before{
+  box-shadow:inset -2px 0 0 var(--console-beam,var(--char-claude)),inset 0 0 24px color-mix(in srgb,var(--console-beam,var(--char-claude)) 26%,transparent);
+  opacity:var(--console-glow,.55)
+}
+.char-bay.char-claude[data-console="responding"]{--console-glow:1}
+.char-bay.char-claude[data-console="awaiting_approval"]{--console-beam:var(--warn);--console-glow:1}
+.char-bay.char-claude[data-console="awaiting_approval"] .char-indicator{color:var(--warn)}
+.char-bay.char-claude[data-console="listening"] .char-pose{transform:scale(1.015)}
+.char-bay.char-claude[data-console="listening"] .char-breath{animation-play-state:paused}
+.char-bay.char-claude[data-console="listening"] .char-bubble{opacity:0}
+#settings-dialog,#commander-restart-dialog{
+  width:min(560px,calc(100% - 32px));max-height:calc(100% - 32px);padding:var(--space-6);
+  color:var(--text);background:var(--overlay);border:1px solid var(--line-2);border-radius:var(--radius-md)
+}
+#settings-dialog::backdrop,#commander-restart-dialog::backdrop{background:rgb(5 7 10 / .64)}
+#settings-dialog[open],#commander-restart-dialog[open]{animation:history-dialog var(--dur-2) var(--ease-out)}
+#settings-form{display:grid;gap:var(--space-4)}
+.settings-field{display:grid;gap:var(--space-1);min-width:0}
+.settings-check{display:flex;align-items:center;gap:var(--space-2);min-height:32px}
+.settings-field select{font:inherit;color:var(--text);background:var(--card);border:1px solid;border-radius:var(--radius-sm);padding:var(--space-1) var(--space-2)}
+.settings-field input[type="range"]{width:100%;margin:0;accent-color:var(--accent)}
+.settings-width-field{grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:var(--space-2)}
+.settings-width-field input{grid-column:1 / -1}
+#settings-width{font-variant-numeric:tabular-nums}
+.settings-actions{display:flex;justify-content:flex-end;gap:var(--space-2)}
+#settings-error{color:var(--bad)}
+@keyframes commander-enter{from{transform:translateX(calc(-2 * var(--motion-shift)));opacity:0}}
+@media (min-width:1200px){
+  .stage.has-commander{grid-template-columns:var(--rail-w) var(--commander-width) minmax(0,1fr) var(--rail-w);grid-template-areas:"left commander center right"}
+  .stage.has-commander.is-folded{grid-template-columns:var(--commander-width) minmax(0,1fr);grid-template-areas:"commander center"}
+  .stage.has-commander #commander-pane{z-index:21}
+  .stage.has-commander .workspace{display:flex;flex-direction:column}
+  .stage.has-commander .events-panel{flex:0 1 36%;min-height:96px}
+  .stage.has-commander .lanes{flex:1;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body:has(.has-commander) .drawer{width:min(840px,calc(100% - var(--rail-w) - var(--commander-width) - 48px))}
+  body:has(.has-commander.is-folded) .drawer{width:min(840px,calc(100% - var(--commander-width) - 32px))}
+}
+@media (min-width:1200px) and (max-width:1439px){
+  .stage.has-commander:not(.is-folded){grid-template-columns:var(--rail-w) var(--commander-width) minmax(0,1fr);grid-template-areas:"left commander center"}
+  body:has(.has-commander) .char-badges:not([hidden]){display:flex;gap:var(--space-1)}
+  body:has(.has-commander) .char-badge{font-size:12px}
+  body:has(.has-commander) .char-badge:is(.char-claude,.char-gemini){display:none}
+  .stage.has-commander .character-deck:not(.is-open) #rail-right{display:none}
+  .stage.has-commander .character-deck.is-open #rail-right{
+    position:absolute;right:var(--space-4);top:var(--space-3);bottom:var(--space-3);width:var(--rail-w);z-index:8
+  }
+}
+@media (max-width:1199px){
+  .commander-pane{
+    position:fixed;z-index:15;top:var(--topbar-h);left:0;bottom:0;width:min(520px,92vw);
+    border-radius:0 var(--radius-md) var(--radius-md) 0;animation:commander-enter var(--dur-2) var(--ease-out)
+  }
+  .commander-resize{display:none}
+  .commander-pane.has-card .commander-body{min-height:64px}
+}
+@media (max-width:720px){
+  #commander-toggle{grid-area:2 / 6;padding-inline:var(--space-1)}
+  .topbar .counts{grid-area:2 / 1 / 3 / 4}
+  .topbar .sync{grid-area:2 / 4;justify-self:center}
+  .topbar .clock{grid-area:2 / 5;justify-self:center}
+  .topbar .sync-label,.topbar .count-full{display:none}
+  .topbar .count-short{display:inline}
+  .topbar .count b{font-size:18px}
+  .follow-toast{top:calc(var(--topbar-h) + var(--space-2))}
+}
+body.commander-window{height:100%;overflow:hidden}
+.commander-window > :not(.stage,.drawer,.scrim,.follow-toast,.toast,#settings-dialog,#commander-restart-dialog){display:none!important}
+.commander-window .stage{display:flex;padding:0;min-height:0}
+.commander-window .stage > :not(#commander-pane){display:none}
+.commander-window .commander-pane{position:relative;inset:auto;width:100%;border:0;border-radius:0;animation:none}
+.commander-window .commander-head,.commander-window .commander-status{border-radius:0}
+.commander-window .commander-mini-avatar{display:block}
+.commander-window #commander-project,.commander-window .commander-status > span{display:none}
+.commander-window #commander-mini-status{display:block}
+.commander-window .commander-pane[data-state="awaiting_approval"] #commander-mini-status{color:var(--warn)}
+.commander-window .commander-status:has(#commander-cancel-start[hidden]){display:none}
+.commander-window .commander-resize{display:none}
+@media (prefers-reduced-motion:reduce){
+  @keyframes commander-enter{from{opacity:0}}
+  .char-bay.char-claude[data-console="listening"] .char-pose{transform:none}
+  .commander-pane[data-state="responding"] .commander-status .commander-dot{animation:none}
+}
 </style>
 </head>
 <body>
@@ -664,6 +818,7 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   <button class="proj" id="proj" type="button" aria-haspopup="dialog" aria-expanded="false" title="切换项目（Ctrl+K）">
     <span class="proj-name" id="proj-name">未选择项目</span>
     <span class="proj-lock" id="proj-lock" hidden>锁定</span>
+    <span class="commander-decision" id="proj-decision" hidden>◆ 待确认</span>
     <span class="proj-caret">▾</span>
   </button>
   <span class="grow"></span>
@@ -677,6 +832,7 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   </button>
   <span class="clock" id="clock">--:--:--</span>
   <button class="stage-toggle" id="stage-toggle" type="button" title="角色舞台（Alt+C）" aria-label="角色舞台" aria-pressed="true" aria-controls="character-deck"><span aria-hidden="true">◫</span> <span class="toggle-label">角色舞台</span></button>
+  <button id="commander-toggle" type="button" aria-expanded="false" aria-controls="commander-pane" title="打开或收起 Claude 指挥席（Ctrl+`）"><span class="commander-dot" aria-hidden="true"></span>指挥席</button>
   <button class="more-toggle" id="more-toggle" type="button" aria-label="更多操作" aria-expanded="false" aria-controls="more-menu">⋯</button>
 </header>
 
@@ -806,6 +962,56 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
       </button>
     </aside>
   </div>
+  <section class="commander-pane" id="commander-pane" aria-labelledby="commander-title" hidden>
+    <header class="commander-head">
+      <span class="commander-mini-avatar" aria-hidden="true"><img id="commander-avatar" alt="" hidden></span>
+      <div class="commander-identity">
+        <h2 id="commander-title">指挥席</h2>
+        <div class="commander-project-row">
+          <span id="commander-project"></span>
+          <button id="commander-follow-current" type="button" hidden>切回当前</button>
+        </div>
+        <span id="commander-mini-status" role="status"></span>
+      </div>
+      <div class="commander-controls" id="commander-controls" hidden>
+        <button id="commander-pin" type="button" aria-pressed="false" aria-label="置顶窗口" title="置顶窗口" hidden>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M9.6 1.6 14.4 6.4 12.5 8.3 10.9 7.9 7.6 11.2 7.9 12.9 6.4 14.4 1.6 9.6 3.1 8.1 4.8 8.4 8.1 5.1 7.7 3.5 9.6 1.6ZM5.2 10.8 1.8 14.2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="commander-lock" type="button" aria-pressed="false" aria-label="锁定项目" title="锁定项目" hidden>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M5 7V5a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
+        <button id="commander-window" type="button">拆出副窗</button>
+        <button id="commander-external" type="button">在终端打开</button>
+        <button id="commander-restart" type="button">重启会话</button>
+        <button id="commander-hide" type="button">收起</button>
+      </div>
+    </header>
+    <button class="commander-progress" id="commander-progress" type="button" hidden></button>
+    <div class="commander-body">
+      <div id="commander-term" aria-label="Claude 终端" hidden></div>
+      <div class="commander-card" id="commander-card">
+        <div class="commander-card-inner">
+          <h3 id="commander-card-title" hidden></h3>
+          <p id="commander-card-copy">在桌面版里使用指挥席</p>
+          <code id="commander-card-command" hidden></code>
+          <div class="commander-card-actions" id="commander-card-actions" hidden></div>
+        </div>
+      </div>
+    </div>
+    <div class="commander-chips" id="commander-chips" aria-label="快捷指令" hidden>
+      <button type="button" data-command="请按 CLAUDE.md 工作流为以下需求出方案：" title="填入输入框，不自动发送">规划新需求</button>
+      <button type="button" data-command="运行 orch status 汇报当前进度" data-submit title="立即发送：运行 orch status 汇报当前进度">查看进度</button>
+      <button type="button" data-command="请验收最近交付的单" title="填入输入框，不自动发送">验收</button>
+      <button type="button" data-command="/compact" data-submit title="立即发送：/compact">压缩上下文</button>
+    </div>
+    <footer class="commander-status">
+      <span class="commander-dot" aria-hidden="true"></span>
+      <span id="commander-status" role="status">待命</span>
+      <button id="commander-cancel-start" type="button" hidden>停止启动</button>
+    </footer>
+    <div class="commander-resize" id="commander-resize" role="separator" aria-label="调整指挥席宽度" aria-orientation="vertical"
+         aria-valuemin="360" aria-valuemax="640" aria-valuenow="420" tabindex="0"></div>
+  </section>
   <div class="console">
 <section class="flow-wrap glass" id="flow-wrap">
   <div class="flow-title">协作流转</div>
@@ -935,7 +1141,7 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
 <div class="dialog-layer" id="close-dialog" hidden>
   <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="close-title">
     <div class="card-title" id="close-title">关闭窗口后要保留指挥台吗？</div>
-    <p class="card-desc" id="close-desc">收进系统托盘后，127.0.0.1:8765 网页端与任务通知会继续工作。无论选哪项，后台正在跑的 agent 都不会中断。</p>
+    <p class="card-desc" id="close-desc">收进系统托盘后，本地服务（127.0.0.1:8765）、任务通知与当前 Claude 会话都会保持运行。后台已派出的 agent 无论选哪项都不会中断。</p>
     <label class="check-line"><input type="checkbox" id="close-remember"> 记住这次选择</label>
     <div class="card-actions">
       <button class="btn-primary" id="close-tray" type="button">收进托盘</button>
@@ -951,12 +1157,14 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
     <p class="card-desc" id="quit-desc"></p>
     <div class="card-actions">
       <button class="btn-primary" id="quit-yes" type="button">退出</button>
+      <button id="quit-tray" type="button" hidden>收进托盘</button>
       <button id="quit-no" type="button">取消</button>
     </div>
   </div>
 </div>
 
 <div class="popover" id="more-menu" role="group" tabindex="-1" aria-label="更多操作" hidden>
+  <button class="more-item" id="settings-menu-item" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" hidden>指挥台设置…</button>
   <button class="more-item" id="history-menu-item" type="button" aria-haspopup="dialog" aria-controls="history-dialog" aria-describedby="history-menu-note" disabled>清空历史记录…</button>
   <div class="more-note" id="history-menu-note" role="status"></div>
   <button class="more-item" id="glass-tilt" type="button" hidden>启用倾斜反光</button>
@@ -969,6 +1177,54 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   <div class="history-actions">
     <button id="history-cancel" type="button" autofocus>取消</button>
     <button id="history-clear" type="button">清空历史</button>
+  </div>
+</dialog>
+
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <form id="settings-form">
+    <h2 id="settings-title">指挥台设置</h2>
+    <div class="settings-field">
+      <label class="settings-check"><input type="checkbox" name="restore_last_project" aria-describedby="settings-restore-help">启动时恢复上次项目</label>
+      <p id="settings-restore-help">打开 orch 自动载入上次关闭前的项目目录。</p>
+    </div>
+    <label class="settings-field">打开项目后启动 Claude
+      <select name="launch_claude">
+        <option value="embedded">内置指挥席（推荐）</option>
+        <option value="external">外部 Windows Terminal</option>
+        <option value="manual">手动启动</option>
+      </select>
+    </label>
+    <label class="settings-check"><input type="checkbox" name="console_resume">启动时继续上次对话</label>
+    <label class="settings-field">关闭主窗口时
+      <select name="close_behavior">
+        <option value="ask">每次询问</option>
+        <option value="tray">收进托盘保活</option>
+        <option value="quit">直接退出</option>
+      </select>
+    </label>
+    <div class="settings-field">
+      <label class="settings-check"><input type="checkbox" name="autostart_tray" aria-describedby="settings-tray-help">登录 Windows 时自动启动服务</label>
+      <p id="settings-tray-help">开机静默驻留系统托盘并启动本地看板服务，不自动弹窗，也不自动唤醒 Claude。</p>
+    </div>
+    <div class="settings-field settings-width-field">
+      <label for="settings-console-width">指挥席宽度</label>
+      <output id="settings-width" for="settings-console-width"></output>
+      <input id="settings-console-width" type="range" name="console_width" min="360" max="640" step="1">
+    </div>
+    <p id="settings-error" role="status" hidden></p>
+    <div class="settings-actions">
+      <button id="settings-cancel" type="button" autofocus>取消</button>
+      <button class="btn-primary" id="settings-save" type="submit">保存设置</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="commander-restart-dialog" aria-labelledby="commander-restart-title">
+  <h2 id="commander-restart-title" class="card-title">重启 Claude 会话？</h2>
+  <p class="card-desc">将结束当前 Claude 会话并开启新会话。之前的对话记录仍会保存在本地。</p>
+  <div class="settings-actions">
+    <button id="commander-restart-cancel" type="button" autofocus>取消</button>
+    <button class="btn-primary" id="commander-restart-confirm" type="button">重启会话</button>
   </div>
 </dialog>
 
@@ -1036,6 +1292,825 @@ const fitText = (s, size, maxW, maxChars) => {
 };
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+/* ── 指挥席：项目绑定、终端与设置 ──────────────── */
+// 桌面外壳用 ?view=commander 打开同一页面里的独立副窗。
+const commanderWindow = new URLSearchParams(location.search).get("view") === "commander";
+const commanderPane = $("commander-pane");
+const commanderDefaultSettings = {
+  restore_last_project:true, launch_claude:"embedded", console_resume:true,
+  autostart_tray:false, console_width:420, close_behavior:"ask"
+};
+const commanderLabels = {
+  starting:"正在唤醒 Claude…", ready:"待命 · 可直接输入指令", listening:"倾听中",
+  responding:"回应中", awaiting_approval:"等你确认操作", exited:"会话已结束"
+};
+const commanderLines = {
+  ready:"总指挥已就位，直接说你想做什么 (ง •̀_•́)ง",
+  responding:["收到，先看下相关代码。", "明白，正在整理思路。"],
+  awaiting_approval:"这一步需要你点头放行，我在指挥席等你。",
+  done:"回复好了，看看要不要调整。",
+  exited:"刚才连接断了，点「继续上次对话」我马上回来。"
+};
+const commander = {
+  open:commanderWindow, desktopOpenInitialized:false,
+  settings:{...commanderDefaultSettings}, width:420, project:null, pinned:false, held:false, detached:false,
+  summary:null, seq:0, epoch:0, attached:null, session:null, state:null, available:null,
+  reason:"", error:"", term:null, fit:null, loading:null, busy:false, cancelStart:false, pollTimer:0, polling:false,
+  writeQueue:Promise.resolve(), pendingWrites:0, size:null, fitFrame:0, attachAttempt:null,
+  lastInput:-Infinity, listenAfter:Infinity, listeningTimer:0, responseAt:0,
+  responded:0, announced:false, bubble:"", bubbleUntil:0, doneUntil:0, avatarToken:0,
+  widthSave:Promise.resolve()
+};
+const hasCommanderBridge = () => typeof window.pywebview?.api?.console_poll === "function";
+const commanderBlocked = () => !commanderWindow && (!$("welcome").hidden || !$("state-card").hidden);
+const commanderIsOpen = () => commander.open && !commanderBlocked();
+const commanderFocused = () => $("commander-term").contains(document.activeElement);
+const commanderProtectsInput = () => commanderIsOpen() && (
+  commanderFocused() || commander.pendingWrites > 0 || performance.now() - commander.lastInput < 2000
+);
+const commanderSession = id => commander.summary?.sessions?.[id];
+const waitingProject = id => commanderSession(id)?.state === "awaiting_approval";
+const commanderProject = () => state.projectId
+  ? {id:state.projectId, name:state.project, path:state.projectPath}
+  : null;
+const commanderElapsed = since => {
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  return pad2(Math.floor(seconds / 60)) + ":" + pad2(seconds % 60);
+};
+
+async function commanderApi(method, ...args) {
+  const api = window.pywebview?.api;
+  if (typeof api?.[method] !== "function") throw new Error("桌面接口暂不可用");
+  const result = await api[method](...args);
+  if (result === false || result?.ok === false) throw new Error(result?.reason || result?.error || "桌面操作失败");
+  return result;
+}
+
+function setCommanderWidth(value) {
+  commander.width = clamp(Math.round(Number(value) || 420), 360, 640);
+  document.documentElement.style.setProperty("--commander-width", commander.width + "px");
+  $("commander-resize").setAttribute("aria-valuenow", String(commander.width));
+}
+
+async function readCommanderSettings() {
+  const response = await req("/api/settings");
+  if (!response.ok || !response.data) throw new Error("settings");
+  commander.settings = {...commanderDefaultSettings, ...response.data};
+  setCommanderWidth(commander.settings.console_width);
+  return commander.settings;
+}
+
+async function saveCommanderSettings(changes) {
+  if (!Object.keys(changes).length) return;
+  const response = await req("/api/settings", {method:"POST", body:changes});
+  if (!response.ok) throw new Error("settings");
+  Object.assign(commander.settings, changes);
+}
+
+async function openSettings() {
+  closeMore(false);
+  const dialog = $("settings-dialog"), form = $("settings-form");
+  $("settings-error").hidden = true;
+  try {
+    const settings = await readCommanderSettings();
+    for (const key of Object.keys(commanderDefaultSettings)) {
+      const field = form.elements.namedItem(key);
+      if (field.type === "checkbox") field.checked = settings[key];
+      else field.value = settings[key];
+    }
+    $("settings-width").value = commander.width + " px";
+    if (!dialog.open) dialog.showModal();
+  } catch (e) {
+    showToast("读取设置失败，请重试");
+    $("more-toggle").focus();
+  }
+}
+
+async function submitSettings(event) {
+  event.preventDefault();
+  const save = $("settings-save"), form = $("settings-form");
+  if (save.disabled) return;
+  const changes = {};
+  for (const key of Object.keys(commanderDefaultSettings)) {
+    const field = form.elements.namedItem(key);
+    const value = field.type === "checkbox" ? field.checked : field.type === "range" ? Number(field.value) : field.value;
+    if (value !== commander.settings[key]) changes[key] = value;
+  }
+  save.disabled = true;
+  $("settings-error").hidden = true;
+  try {
+    await saveCommanderSettings(changes);
+    if ("console_width" in changes) setCommanderWidth(changes.console_width);
+    $("settings-dialog").close();
+  } catch (e) {
+    $("settings-error").textContent = "保存设置失败，请重试。";
+    $("settings-error").hidden = false;
+  } finally {
+    save.disabled = false;
+  }
+}
+
+function saveCommanderWidth() {
+  const width = commander.width;
+  commander.widthSave = commander.widthSave.then(async () => {
+    if (width === commander.width && width !== commander.settings.console_width) {
+      await saveCommanderSettings({console_width:width});
+    }
+  }).catch(() => {
+    if (commander.width === width) setCommanderWidth(commander.settings.console_width);
+    showToast("保存指挥席宽度失败，请重试");
+  });
+}
+
+function resetCommanderStream() {
+  commander.epoch++;
+  commander.seq = 0;
+  commander.size = null;
+  commander.attached = null;
+  commander.term?.write("\x1bc");
+}
+
+function setCommanderProject(project) {
+  if (commander.project?.id === project?.id) {
+    commander.project = project;
+    return;
+  }
+  const previous = commander.project;
+  commander.project = project;
+  if (commanderWindow) {
+    const encoded = JSON.stringify(project);
+    lsSet("orch.commanderDetachedProject", encoded);
+    try { sessionStorage.setItem("orch.commanderProject", encoded); } catch (e) {}
+  }
+  commander.attachAttempt = null;
+  commander.session = null;
+  commander.state = null;
+  commander.available = null;
+  commander.reason = commander.error = "";
+  commander.announced = false;
+  commander.lastInput = -Infinity;
+  commander.listenAfter = Infinity;
+  commander.responseAt = commander.doneUntil = commander.bubbleUntil = 0;
+  if (previous && project) commander.projectLine = "已切到「" + project.name + "」，上下文对齐完毕。";
+  else commander.projectLine = "";
+  resetCommanderStream();
+  renderCommander();
+  scheduleCommanderPoll();
+}
+
+function syncCommanderProject(project, activity) {
+  if (commander.handoff && project) {
+    commander.held = commander.handoff.id !== project.id;
+    setCommanderProject(commander.handoff);
+    commander.handoff = null;
+  }
+  if (!commander.pinned && !commander.held && commander.project && project?.id !== commander.project.id &&
+      activity && commanderProtectsInput()) {
+    commander.held = true;
+  }
+  if (activity && commander.held && project?.id !== commander.project?.id) showCommanderFollow(project);
+  if (!commander.pinned && !commander.held) setCommanderProject(project);
+  if (commander.held && project?.id === commander.project?.id) commander.held = false;
+  renderCommander();
+}
+
+function showCommanderFollow(project) {
+  if (!project) return;
+  $("follow-text").textContent = `「${project.name}」有新任务`;
+  const button = $("follow-lock");
+  button.hidden = false;
+  button.textContent = "切过去看";
+  button.onclick = followCommanderCurrent;
+  $("follow-toast").classList.add("show");
+  clearTimeout(followTimer);
+  followTimer = setTimeout(() => $("follow-toast").classList.remove("show"), 6000);
+}
+
+function focusCommander() {
+  if (commander.term && !$("commander-term").hidden && !$("commander-term").inert) commander.term.focus();
+  else {
+    const action = !$("commander-card").hidden && $("commander-card-actions").querySelector("button");
+    (action || $(commanderWindow ? "commander-window" : "commander-hide")).focus();
+  }
+}
+
+function followCommanderCurrent() {
+  const project = commanderProject();
+  if (!project) return;
+  commander.held = false;
+  setCommanderProject(project);
+  $("follow-toast").classList.remove("show");
+  if (commanderIsOpen()) focusCommander();
+}
+
+function setCommanderOpen(open, focus = false, save = true) {
+  commander.open = commanderWindow || open;
+  if (!commander.open && commanderPane.contains(document.activeElement)) $("commander-toggle").focus();
+  if (!commander.open && commander.held) {
+    commander.held = false;
+    setCommanderProject(commanderProject());
+  }
+  if (!commanderWindow && desktopUI && save) lsSet("orch.commanderOpen", commander.open ? "1" : "0");
+  if (deckTrigger) closeCharacterDeck(false);
+  renderCommander();
+  invalidateOptics();
+  scheduleCommanderPoll();
+  if (focus && commanderIsOpen()) focusCommander();
+}
+
+function commanderSay(line, duration = 3500) {
+  commander.bubble = line;
+  commander.bubbleUntil = Date.now() + duration;
+  const bay = bays.find(bay => bay.key === "claude");
+  speak(bay);
+}
+
+function setCommanderState(next) {
+  const previous = commander.state;
+  if (next === previous) return;
+  commander.state = next;
+  if (next === "responding") {
+    if (!commander.responseAt) {
+      commander.responseAt = Date.now();
+      commanderSay(commanderLines.responding[commander.responded++ % 2]);
+    }
+    commander.doneUntil = 0;
+  } else if (next === "awaiting_approval") {
+    commanderSay(commanderLines.awaiting_approval);
+  } else if (next === "ready") {
+    if (commander.responseAt && Date.now() - commander.responseAt > 10000) {
+      commander.doneUntil = Date.now() + 15000;
+      commanderSay(commanderLines.done);
+      const bay = bays.find(bay => bay.key === "claude");
+      if (!reduced && !document.hidden) {
+        bay.el.classList.add("is-celebrating");
+        clearTimeout(bay.celebration);
+        bay.celebration = setTimeout(() => bay.el.classList.remove("is-celebrating"), 420);
+      }
+    } else if (!commander.announced) {
+      commanderSay(commander.projectLine || commanderLines.ready);
+      commander.projectLine = "";
+    }
+    commander.announced = true;
+    commander.responseAt = 0;
+  } else if (next === "exited" && previous && previous !== "starting") {
+    commander.responseAt = 0;
+    commanderSay(commanderLines.exited);
+  }
+}
+
+function liveCommanderState() {
+  const session = commanderSession(commander.project?.id);
+  return commander.state || (session && session.state) || null;
+}
+
+function commanderDisplayState() {
+  const current = liveCommanderState();
+  if (current === "awaiting_approval" || current === "exited" || current === "starting" || !current) return current;
+  const now = performance.now();
+  if (now >= commander.listenAfter && now - commander.lastInput < 1200) return "listening";
+  if (current === "listening" && now - commander.lastInput < 180) return "ready";
+  return current;
+}
+
+function setCommanderCard(key, title, copy, actions = [], command = "") {
+  const card = $("commander-card");
+  card.hidden = !key;
+  commanderPane.classList.toggle("has-card", !!key);
+  if (!key || (card.dataset.kind === key && $("commander-card-copy").textContent === copy)) return;
+  card.dataset.kind = key;
+  for (const [id, value] of [["title", title], ["copy", copy], ["command", command]]) {
+    const node = $("commander-card-" + id);
+    node.textContent = value;
+    node.hidden = !value;
+  }
+  const buttons = $("commander-card-actions");
+  buttons.replaceChildren(...actions.map(([label, action], index) => actionButton(label, action, index === 0)));
+  buttons.hidden = !actions.length;
+}
+
+function renderCommander() {
+  const desktop = desktopUI && detectDesktop();
+  const project = commander.project;
+  const stateName = commanderDisplayState();
+  const status = $(commanderWindow ? "commander-mini-status" : "commander-status");
+  const unavailable = (commander.available ?? commander.summary?.available) === false;
+  const cliMissing = /(?:找不到|未找到|not found|missing|未安装|PATH)/i.test(commander.reason) &&
+    /claude|PATH/i.test(commander.reason) && !/pywinpty|ConPTY/i.test(commander.reason);
+  let label = commanderLabels[stateName] || "待命";
+  if (stateName === "responding") label += " · " + commanderElapsed(commander.responseAt || Date.now());
+  if (!desktop) {
+    const pose = state.characters.claude?.state || "idle";
+    label = "Claude · " + (CHAR_STATUS[pose] || "待命");
+  } else if (unavailable) label = cliMissing ? "未检测到 Claude" : "内置终端不可用";
+  if (status.textContent !== label) status.textContent = label;
+  commanderPane.dataset.state = stateName || "";
+  const blocked = commanderBlocked();
+  const open = commander.open && !blocked;
+  commanderPane.hidden = !open;
+  $("stage").classList.toggle("has-commander", open && !commanderWindow);
+  $("commander-toggle").setAttribute("aria-expanded", String(open));
+  $("commander-toggle").disabled = blocked;
+  $("commander-resize").hidden = !desktop || commanderWindow;
+  const projectName = project?.name || "未选择项目";
+  if (commanderWindow) $("commander-title").textContent = desktop ? projectName : "指挥席";
+  else $("commander-project").textContent = desktop ? projectName : "";
+  $("commander-follow-current").hidden = !desktop || !commander.held || !commanderProject();
+  $("commander-controls").hidden = !desktop && commanderWindow;
+  for (const id of ["commander-window", "commander-external", "commander-restart"]) $(id).hidden = !desktop;
+  $("commander-window").textContent = commanderWindow ? "收回主窗" : "拆出副窗";
+  $("commander-hide").hidden = commanderWindow;
+  $("commander-pin").hidden = $("commander-lock").hidden = !desktop || !commanderWindow;
+  const offProject = commander.route && commander.route !== project?.id;
+  $("commander-external").disabled = !project || commander.busy || project.id !== state.projectId;
+  $("commander-restart").disabled = commander.busy || !project || !["ready","listening","responding","awaiting_approval"].includes(stateName);
+  $("commander-lock").disabled = !project;
+  $("commander-lock").setAttribute("aria-pressed", String(commander.pinned));
+  $("commander-lock").title = commander.pinned ? "恢复跟随当前项目" : "锁定项目";
+  $("commander-lock").setAttribute("aria-label", $("commander-lock").title);
+  $("commander-cancel-start").hidden = !desktop || !project || stateName !== "starting";
+  $("proj-decision").hidden = !desktop || !Object.values(commander.summary?.sessions || {}).some(session => session.state === "awaiting_approval");
+  if (commanderWindow) document.title = project ? "orch · 指挥席（" + project.name + "）" : "orch · 指挥席";
+  $("commander-cancel-start").disabled = commander.cancelStart;
+  $("commander-cancel-start").textContent = commander.cancelStart ? "正在停止…" : "停止启动";
+  const busyCard = () => setCommanderCard("starting", "", "正在唤醒 Claude…");
+  const start = () => runCommanderAction("console_start");
+  const restart = resume => runCommanderAction(offProject ? "console_start" : "console_restart", resume);
+  const external = () => runCommanderAction("console_external");
+  if (!desktop) setCommanderCard("web", "", "在桌面版里使用指挥席");
+  else if (blocked) setCommanderCard("");
+  else if (!project) setCommanderCard("project", "选一个项目，Claude 就会在这就位",
+    "指挥席会绑定当前项目目录，方便直接读取 CLAUDE.md 并调用 orch 派活。",
+    [["选择项目目录", openOtherDir], ["打开示例项目", openDemo]]);
+  else if (cliMissing && unavailable) {
+    const command = "npm install -g @anthropic-ai/claude-code";
+    setCommanderCard("cli", "找不到 claude 命令",
+      "本机 PATH 里没有检测到 Claude Code CLI。安装并登录后，点「重新检测」即可在指挥席对话。",
+      [["复制安装命令", () => copyCommand(command)], ["重新检测", start]], command);
+  } else if (commander.error || (unavailable && commander.reason)) {
+    setCommanderCard("engine", "内置指挥席未能启动",
+      "终端引擎初始化失败（" + (commander.error || commander.reason) + "）。你可以改用 Windows Terminal 打开，看板仍会实时同步进度。",
+      [["在 Windows Terminal 打开 Claude", external], ["重试内置终端", start]]);
+  } else if (offProject && (commander.held || commander.pinned)) {
+    setCommanderCard("held", "指挥席保持在原项目",
+      "看板已切换项目。切回原项目后，即可继续输入。",
+      [["切回原项目", () => switchProject(project.path)], ["跟随当前项目", () => {
+        commander.pinned = commander.held = false;
+        setCommanderProject(commanderProject());
+      }]]);
+  } else if (stateName === "exited" && (commander.session || commanderSession(project.id) || commander.announced)) {
+    setCommanderCard("exited", "本次 Claude 会话已结束",
+      "之前的对话已由 Claude Code 本地保存，可继续上次对话，或开启新会话。",
+      [["继续上次对话", () => restart(true)], ["开启新会话", () => restart(false)]]);
+  } else if (stateName === "starting" || commander.busy || !commander.attached && commanderSession(project.id)?.alive) busyCard();
+  else if (!commander.session && !commanderSession(project.id)?.alive) {
+    if (project.name === "demo-project" || folderName(project.path) === "demo-project") {
+      setCommanderCard("demo", "示例项目仅用于试音体验",
+        "避免误耗账号额度，示例项目默认不自动启动 Claude。切到你自己的项目目录即可开聊。",
+        [["切换项目", commanderWindow ? openOtherDir : openPalette], ["仍在此处启动 Claude", start]]);
+    } else {
+      setCommanderCard("manual", "指挥席待命", "启动 Claude 后即可在当前项目里对话。", [["启动 Claude", start]]);
+    }
+  } else if (!commander.term) busyCard();
+  else setCommanderCard("");
+
+  const terminal = desktop && !!project && (commanderSession(project.id)?.alive || !!commander.session) &&
+    !unavailable && !commander.error && stateName !== "exited";
+  $("commander-term").hidden = !terminal;
+  $("commander-term").inert = !terminal || !!offProject;
+  if (terminal && stateName === "starting" && commander.term && !offProject) setCommanderCard("");
+  $("commander-chips").hidden = !terminal;
+  for (const button of $("commander-chips").children) {
+    button.disabled = commander.busy || commander.attached !== project?.id || !["ready","listening"].includes(stateName);
+  }
+  const run = desktop && project?.id === state.projectId ? state.runs.find(run => ["running","queued"].includes(run.status)) : null;
+  const progress = $("commander-progress");
+  progress.hidden = !run;
+  if (run) {
+    progress.textContent = "▶ " + run.agent + (run.status === "queued" ? " 排队中" : " 施工中") +
+      " · " + commanderElapsed(parseTime(run.started || run.created) || Date.now()) + " · 查看日志";
+    progress.onclick = () => openRun(run.id);
+  }
+}
+
+function loadCommanderAsset(tag, url) {
+  return new Promise((resolve, reject) => {
+    const asset = document.createElement(tag);
+    if (tag === "link") { asset.rel = "stylesheet"; asset.href = url; }
+    else asset.src = url;
+    asset.onload = resolve;
+    asset.onerror = () => { asset.remove(); reject(new Error("本地终端组件加载失败")); };
+    document.head.append(asset);
+  });
+}
+
+async function openCommanderTerminal() {
+  if (commander.term) return;
+  if (!commander.loading) {
+    commander.loading = Promise.all([
+      document.querySelector('link[href="/assets/vendor/xterm/xterm.css"]') ||
+        loadCommanderAsset("link", "/assets/vendor/xterm/xterm.css"),
+      window.Terminal || loadCommanderAsset("script", "/assets/vendor/xterm/xterm.js"),
+      window.FitAddon || loadCommanderAsset("script", "/assets/vendor/xterm/addon-fit.js")
+    ]).finally(() => { commander.loading = null; });
+  }
+  await commander.loading;
+  if (commander.term) return;
+  const theme = {
+    background:"#0C0E14", foreground:"#E8E6E1", cursor:"#E07A55", cursorAccent:"#0C0E14",
+    selectionBackground:"#424B63", black:"#171C27", red:"#F06A6A", green:"#7BD88F",
+    yellow:"#F2C46D", blue:"#8BAAFF", magenta:"#C9A8FA", cyan:"#8BDBDF", white:"#E8E6E1"
+  };
+  const term = new window.Terminal({
+    theme, fontFamily:'"Cascadia Code", Consolas, "Microsoft YaHei UI", monospace',
+    fontSize:13, fontWeight:400, fontWeightBold:500, scrollback:10000, cursorBlink:false,
+    screenReaderMode:true
+  });
+  commander.fit = new window.FitAddon.FitAddon();
+  term.loadAddon(commander.fit);
+  term.open($("commander-term"));
+  commander.term = term;
+  term.textarea?.setAttribute("aria-label", "Claude 终端输入");
+  term.onData(writeCommander);
+  term.onResize(scheduleCommanderFit);
+  term.attachCustomKeyEventHandler(event => {
+    if (event.type !== "keydown") return true;
+    if (event.key === "Escape") event.stopPropagation();
+    if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "c" && term.hasSelection()) {
+      event.preventDefault();
+      copyText(term.getSelection());
+      return false;
+    }
+    return true;
+  });
+  scheduleCommanderFit();
+}
+
+function scheduleCommanderFit() {
+  if (!commander.term || commander.fitFrame) return;
+  commander.fitFrame = requestAnimationFrame(() => {
+    commander.fitFrame = 0;
+    const host = $("commander-term");
+    if (!commanderIsOpen() || !host.clientWidth || !host.clientHeight || document.hidden) return;
+    commander.fit.fit();
+    const {cols, rows} = commander.term;
+    const size = cols + "x" + rows;
+    if (commander.attached !== commander.project?.id || !commander.attached || commander.busy || size === commander.size) return;
+    const epoch = commander.epoch;
+    commander.size = size;
+    withCommanderProject(commander.attached, () => commanderApi("console_resize", cols, rows)).catch(() => {
+      if (commander.epoch === epoch && commander.size === size) commander.size = null;
+    });
+  });
+}
+
+function writeCommander(data) {
+  const id = commander.project?.id;
+  if (!commanderIsOpen() || !id || commander.attached !== id || commander.busy || !data) return;
+  const now = performance.now();
+  if (now - commander.lastInput > 1200) commander.listenAfter = now + 180;
+  commander.lastInput = now;
+  clearTimeout(commander.listeningTimer);
+  commander.listeningTimer = setTimeout(tickCommander, Math.max(0, commander.listenAfter - now));
+  const epoch = commander.epoch;
+  commander.pendingWrites++;
+  commander.writeQueue = commander.writeQueue.then(async () => {
+    if (epoch === commander.epoch && commander.attached === id) {
+      await withCommanderProject(id, () => commanderApi("console_write", data));
+    }
+  }).catch(() => showToast("终端输入发送失败，请检查会话状态")).finally(() => {
+    commander.pendingWrites--;
+  });
+}
+
+async function withCommanderProject(id, action) {
+  const route = await commanderApi("console_poll", commander.seq, 0);
+  if (route?.project_id !== id || commander.project?.id !== id) {
+    if (commander.project?.id === id) {
+      commander.route = route?.project_id || null;
+      commander.attached = null;
+      renderCommander();
+    }
+    throw new Error("指挥席项目已变更");
+  }
+  return action();
+}
+
+function scheduleCommanderPoll(delay = 0) {
+  clearTimeout(commander.pollTimer);
+  if (commanderIsOpen() && desktopUI && hasCommanderBridge() && commander.project &&
+      !commander.polling && !commander.busy && !document.hidden) {
+    commander.pollTimer = setTimeout(pollCommander, delay);
+  }
+}
+
+async function pollCommander() {
+  const project = commander.project;
+  if (!project || !commanderIsOpen() || commander.polling || commander.busy) return;
+  commander.polling = true;
+  let delay = 40;
+  let epoch = commander.epoch;
+  try {
+    const summary = commanderSession(project.id);
+    if (summary?.started_at && commander.session && commander.session !== summary.started_at &&
+        commander.session !== project.id) {
+      resetCommanderStream();
+      epoch = commander.epoch;
+    }
+    const result = await commanderApi("console_poll", commander.seq, 400);
+    if (epoch !== commander.epoch || project.id !== commander.project?.id) return;
+    if (!result) throw new Error("终端连接断开");
+    commander.error = "";
+    commander.route = result.project_id;
+    commander.available = result?.available ?? null;
+    commander.reason = result?.reason || "";
+    if (result?.project_id !== project.id) {
+      commander.attached = null;
+      if (summary?.alive && result.available && commander.attachAttempt !== summary.started_at) {
+        commander.attachAttempt = summary.started_at;
+        await commanderApi("console_start", project.id);
+        delay = 80;
+      } else {
+        if (summary?.state) setCommanderState(summary.state);
+        delay = 400;
+      }
+      return;
+    }
+    const oldSeq = commander.seq;
+    if (Number.isFinite(result.seq) && result.seq < oldSeq) {
+      resetCommanderStream();
+      epoch = commander.epoch;
+      return;
+    }
+    if (result.available && (result.state !== "exited" || result.seq > 0 || summary?.started_at)) {
+      commander.attached = project.id;
+      commander.session = summary?.started_at || commander.session || project.id;
+      setCommanderState(result.state);
+      renderCommander();
+      if (result.state !== "exited" || result.data) {
+        await openCommanderTerminal();
+        if (epoch !== commander.epoch) return;
+        if (result.data) commander.term.write(result.data);
+        scheduleCommanderFit();
+      }
+    } else if (result.available && result.state === "exited" && commander.state === "starting") {
+      commander.error = "Claude 会话未启动";
+      setCommanderState("exited");
+    }
+    if (Number.isFinite(result.seq)) commander.seq = result.seq;
+    if (!commander.attached || result.state === "exited") delay = 400;
+  } catch (e) {
+    if (epoch === commander.epoch) commander.error = e.message || "终端连接断开";
+    delay = 900;
+  } finally {
+    commander.polling = false;
+    tickCommander();
+    scheduleCommanderPoll(delay);
+  }
+}
+
+async function runCommanderAction(method, resume) {
+  const project = commander.project;
+  if (!project || !hasCommanderBridge() || commander.busy) return;
+  commander.busy = true;
+  const external = method === "console_external";
+  const before = commander.state;
+  try {
+    await commander.writeQueue;
+    if (project.id !== commander.project?.id) return;
+    if (!external) {
+      commander.error = commander.reason = "";
+      commander.available = null;
+      commander.announced = false;
+      commander.session = method === "console_stop" ? (commander.session || project.id) : null;
+      resetCommanderStream();
+      setCommanderState(method === "console_stop" ? null : "starting");
+    }
+    renderCommander();
+    if (external && state.projectId !== project.id) throw new Error("请先切回指挥席所绑定的项目");
+    const result = method === "console_start" ? await commanderApi(method, project.id, resume ?? null)
+      : external ? await commanderApi(method)
+      : await withCommanderProject(project.id, () => method === "console_restart" ? commanderApi(method, resume) : commanderApi(method));
+    if (project.id !== commander.project?.id) return;
+    if (result?.available === false) {
+      commander.available = false;
+      commander.reason = result.reason || "终端引擎不可用";
+      setCommanderState(null);
+    } else if (method === "console_stop" || commander.cancelStart) {
+      if (method !== "console_stop") await withCommanderProject(project.id, () => commanderApi("console_stop"));
+      commander.session ||= project.id;
+      setCommanderState("exited");
+    }
+  } catch (e) {
+    if (project.id !== commander.project?.id) return;
+    if (external) showToast(e.message || "打开终端失败，请确认 Claude Code CLI 已安装");
+    else {
+      if (method === "console_start" && /找不到 claude|未找到 claude|not found|PATH/i.test(e.message)) {
+        commander.available = false;
+        commander.reason = e.message;
+      } else commander.error = e.message || "桌面操作失败";
+      setCommanderState(before);
+    }
+  } finally {
+    commander.busy = false;
+    commander.cancelStart = false;
+    renderCommander();
+    scheduleCommanderPoll();
+  }
+}
+
+function tickCommander() {
+  renderCommander();
+  tickCharacters();
+}
+
+function paintCommanderCharacter(bay) {
+  const live = commanderDisplayState();
+  const finished = commander.doneUntil > Date.now();
+  const focused = commanderFocused() && commanderIsOpen();
+  const dispatching = state.runs.some(run => ["running","queued"].includes(run.status));
+  const pose = live === "awaiting_approval" || live === "responding" ? "working"
+    : finished ? "done" : bay.view.state;
+  const signal = live === "awaiting_approval" || live === "responding" || live === "listening"
+    ? live : focused ? "focused" : "";
+  for (const el of [bay.el, bay.badge]) {
+    if (signal) el.dataset.console = signal;
+    else delete el.dataset.console;
+    el.dataset.state = pose;
+  }
+  bay.light.classList.toggle("is-working", pose === "working");
+  bay.indicator.textContent = live === "awaiting_approval" ? "◆" : CHAR_GLYPH[pose];
+  const label = live === "awaiting_approval" ? "等你确认"
+    : live === "responding" && !dispatching ? "回应中 · " + commanderElapsed(commander.responseAt || Date.now())
+    : live === "listening" ? "倾听中" : finished ? "待命" : "";
+  if (label && bay.status.textContent !== label) bay.status.textContent = label;
+  if (live === "awaiting_approval") bay.bubble.textContent = commanderLines.awaiting_approval;
+  else if (commander.bubbleUntil > Date.now() && live !== "listening") bay.bubble.textContent = commander.bubble;
+  if (bay.commanderPose !== pose) {
+    bay.commanderPose = pose;
+    showPortrait(bay, pose);
+    if (commanderWindow) {
+      const avatarToken = ++commander.avatarToken;
+      portrait("claude", pose).then(url => {
+        if (avatarToken !== commander.avatarToken) return;
+        const avatar = $("commander-avatar");
+        if (url) avatar.src = url;
+        avatar.hidden = !url;
+      });
+    }
+  }
+}
+
+function bindCommander() {
+  document.body.classList.toggle("commander-window", commanderWindow);
+  const readHandoff = key => {
+    try { return JSON.parse(lsGet(key)); } catch (e) { return null; }
+  };
+  if (commanderWindow) {
+    commander.handoff = readHandoff("orch.commanderTransfer");
+    try {
+      commander.handoff ||= JSON.parse(sessionStorage.getItem("orch.commanderProject"));
+      commander.pinned = !!commander.handoff && sessionStorage.getItem("orch.commanderPinned") === "1";
+    } catch (e) {}
+    lsSet("orch.commanderTransfer", "null");
+    lsSet("orch.commanderDetachedProject", "null");
+  }
+  setCommanderWidth(commander.settings.console_width);
+  const toggle = async () => {
+    if (commanderBlocked()) return;
+    if (commander.detached) {
+      try {
+        await commanderApi("dock_console_window");
+      } catch (e) { showToast("收回主窗失败，请重试"); }
+    } else setCommanderOpen(!commander.open, true);
+  };
+  $("commander-toggle").onclick = toggle;
+  $("commander-hide").onclick = () => setCommanderOpen(false);
+  $("commander-follow-current").onclick = followCommanderCurrent;
+  $("commander-window").onclick = async () => {
+    const button = $("commander-window");
+    button.disabled = true;
+    try {
+      if (commanderWindow) {
+        await commanderApi("dock_console_window");
+        lsSet("orch.commanderDock", String(Date.now()));
+      } else {
+        lsSet("orch.commanderTransfer", JSON.stringify(commander.project));
+        await commanderApi("open_console_window");
+        commander.detached = true;
+        lsSet("orch.commanderOpen", "1");
+        setCommanderOpen(false, false, false);
+      }
+    } catch (e) {
+      if (!commanderWindow) lsSet("orch.commanderTransfer", "null");
+      showToast(commanderWindow ? "收回主窗失败，请重试" : "打开独立指挥席失败，请重试");
+    } finally {
+      button.disabled = false;
+    }
+  };
+  const dock = () => {
+    if (commanderWindow) return;
+    commander.detached = false;
+    const project = readHandoff("orch.commanderDetachedProject");
+    lsSet("orch.commanderDetachedProject", "null");
+    if (project) {
+      commander.held = project.id !== state.projectId;
+      setCommanderProject(project);
+    }
+    setCommanderOpen(true);
+  };
+  window.addEventListener("storage", event => { if (event.key === "orch.commanderDock") dock(); });
+  $("commander-pin").onclick = async () => {
+    const pinned = await callDesk("toggle_pin");
+    if (pinned != null) setPin(pinned);
+  };
+  $("commander-lock").onclick = () => {
+    commander.pinned = !commander.pinned;
+    commander.held = false;
+    try { sessionStorage.setItem("orch.commanderPinned", commander.pinned ? "1" : "0"); } catch (e) {}
+    syncCommanderProject(commanderProject(), false);
+  };
+  $("commander-external").onclick = () => runCommanderAction("console_external");
+  const restartDialog = $("commander-restart-dialog");
+  $("commander-restart").onclick = () => {
+    restartDialog.returnValue = "";
+    restartDialog.showModal();
+  };
+  restartDialog.addEventListener("close", () => {
+    if (restartDialog.returnValue !== "confirm") $("commander-restart").focus();
+  });
+  $("commander-restart-cancel").onclick = () => restartDialog.close();
+  $("commander-restart-confirm").onclick = () => {
+    restartDialog.close("confirm");
+    runCommanderAction("console_restart", false);
+  };
+  $("commander-cancel-start").onclick = () => {
+    if (commander.busy) {
+      commander.cancelStart = true;
+      renderCommander();
+    } else runCommanderAction("console_stop");
+  };
+  $("commander-chips").onclick = event => {
+    const button = event.target.closest("button[data-command]");
+    if (!button || button.disabled || !commander.term) return;
+    commander.term.focus();
+    if (button.hasAttribute("data-submit") && button.dataset.command === "/compact") {
+      writeCommander("/compact\r");
+    } else {
+      commander.term.paste(button.dataset.command);
+      if (button.hasAttribute("data-submit")) writeCommander("\r");
+    }
+  };
+  document.addEventListener("keydown", event => {
+    if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        (event.code !== "Backquote" && event.key !== "`") || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat && !commanderWindow) toggle();
+  }, true);
+  commanderPane.addEventListener("focusin", tickCommander);
+  commanderPane.addEventListener("focusout", () => setTimeout(tickCommander, 0));
+  document.addEventListener("visibilitychange", () => {
+    commander.size = null;
+    scheduleCommanderPoll();
+    scheduleCommanderFit();
+  });
+  new ResizeObserver(scheduleCommanderFit).observe($("commander-term"));
+  const grip = $("commander-resize");
+  let drag = null;
+  grip.onpointerdown = event => {
+    if (!desktopUI || event.button !== 0) return;
+    drag = {x:event.clientX, width:commander.width};
+    grip.setPointerCapture(event.pointerId);
+  };
+  grip.onpointermove = event => {
+    if (drag) setCommanderWidth(drag.width + event.clientX - drag.x);
+  };
+  grip.onlostpointercapture = () => {
+    if (!drag) return;
+    drag = null;
+    saveCommanderWidth();
+  };
+  grip.onkeydown = event => {
+    const steps = {ArrowLeft:-16, ArrowRight:16, Home:360 - commander.width, End:640 - commander.width};
+    if (!desktopUI || !Object.hasOwn(steps, event.key)) return;
+    event.preventDefault();
+    setCommanderWidth(commander.width + steps[event.key]);
+    saveCommanderWidth();
+  };
+  $("settings-menu-item").onclick = openSettings;
+  $("settings-form").onsubmit = submitSettings;
+  $("settings-form").elements.namedItem("console_width").oninput = event => {
+    $("settings-width").value = event.target.value + " px";
+  };
+  $("settings-cancel").onclick = () => $("settings-dialog").close();
+  $("settings-dialog").addEventListener("close", () => $("more-toggle").focus());
+  $("settings-dialog").addEventListener("cancel", event => {
+    if ($("settings-save").disabled) event.preventDefault();
+  });
+  renderCommander();
+}
 
 /* ── 桌面外壳：请求 / 工具 ─────────────────── */
 function clientHeader() {
@@ -1775,7 +2850,7 @@ function tickClock() {
   document.querySelectorAll("[data-live]").forEach(el => {
     if (el.dataset.live) el.textContent = fmtDur(el.dataset.live);
   });
-  tickCharacters();
+  tickCommander();
   updateBuoys();
   if (sel) renderDrawerHead();
 }
@@ -1993,6 +3068,11 @@ function setPin(on) {
   btn.classList.toggle("on", !!on);
   btn.setAttribute("aria-pressed", on ? "true" : "false");
   btn.title = on ? "取消置顶" : "置顶窗口";
+  if (commanderWindow) {
+    $("commander-pin").setAttribute("aria-pressed", String(!!on));
+    $("commander-pin").title = btn.title;
+    $("commander-pin").setAttribute("aria-label", btn.title);
+  }
 }
 function activeProject() {
   if (lockedId) {
@@ -2024,14 +3104,14 @@ function applyRuntime() {
     pill.hidden = true;
   }
   $("pin-btn").hidden = !desktopUI;
-  setPin(!!(runtime.window && runtime.window.pinned));
+  $("settings-menu-item").hidden = !desktopUI;
+  if (!commanderWindow) setPin(!!(runtime.window && runtime.window.pinned));
   $("welcome-pick").hidden = !desktopUI;
   syncWelcomeCopy();
   $("first-run-reveal").hidden = $("first-run-config").hidden = !desktopUI;
   $("palette-open").hidden = !desktopUI;
   $("palette-hint").hidden = desktopUI;
-  $("close-desc").textContent = "收进系统托盘后，127.0.0.1:" + (runtime.port || 8765) +
-    " 网页端与任务通知会继续工作。无论选哪项，后台正在跑的 agent 都不会中断。";
+  updateCloseCopy();
   if (desktopUI && runtime.port && Number(runtime.port) !== 8765 && !portNoticeShown) {
     portNoticeShown = true;
     portNoticeUntil = Date.now() + 5000;
@@ -2039,6 +3119,17 @@ function applyRuntime() {
   }
   renderTop();
   renderPopSync();
+  if (desktopUI && !commanderWindow && !commander.desktopOpenInitialized) {
+    commander.desktopOpenInitialized = true;
+    const saved = lsGet("orch.commanderOpen");
+    commander.open = saved === null ? window.innerWidth >= 1200 : saved === "1";
+  }
+  if (desktopUI && !commander.settingsRequested) {
+    commander.settingsRequested = true;
+    readCommanderSettings().catch(() => { commander.settingsRequested = false; });
+  }
+  renderCommander();
+  scheduleCommanderPoll();
 }
 async function refreshRuntime() {
   if (document.hidden) return;
@@ -2097,7 +3188,10 @@ function showWelcome() {
   $("first-run").hidden = true;
   setDoctorDetail(false);
   doctorAt = 0;
-  if (!already) renderWelcomeRecent();
+  if (!already) {
+    renderWelcomeRecent();
+    renderCommander();
+  }
   if (!projectsLoaded) loadProjects();
 }
 function hideWelcome() {
@@ -2164,6 +3258,7 @@ function showState(kind, ap, detail) {
     }, !desktopUI));
   }
   $("state-card").hidden = false;
+  renderCommander();
 }
 function ensureView() {
   if (!runtime || lockedId) return;
@@ -2287,12 +3382,13 @@ function renderPalette() {
   box.innerHTML = items.map((p, i) => {
     const badge = p.active_runs > 0 ? '<span class="p-badge">▶ ' + p.active_runs + '</span>'
       : (p.valid ? "" : '<span class="p-badge invalid">失效</span>');
+    const decision = desktopUI && waitingProject(p.id) ? '<span class="commander-decision">◆ 待确认</span>' : "";
     const isCurrent = p.id === current;
     const cls = "palette-row" + (i === paletteSel ? " sel" : "") + (isCurrent ? " current" : "");
     return '<div class="' + cls + '" role="button" tabindex="' + (i === paletteSel ? "0" : "-1") + '"' +
       (isCurrent ? ' aria-current="true"' : '') + ' data-i="' + i + '" data-path="' + esc(p.path) + '">' +
       '<span class="p-main"><span class="p-name"><span class="p-name-text">' + esc(p.name) + '</span>' +
-      (isCurrent ? '<span class="p-current">✓ 当前</span>' : '') + '</span>' +
+      (isCurrent ? '<span class="p-current">✓ 当前</span>' : '') + decision + '</span>' +
       '<span class="p-path">' + esc(shortPath(p.path)) + '</span></span>' + badge +
       '<button class="palette-pin' + (p.pinned ? " on" : "") + '" type="button" data-pin="' + esc(p.id) + '" ' +
       'title="' + (p.pinned ? "取消置顶" : "置顶项目") + '" aria-pressed="' + (!!p.pinned) + '">' + pinSvg + '</button>' +
@@ -2362,7 +3458,9 @@ async function finishProjectSwitch() {
   if (lockedId) clearLock(true);
   closePalette();
   suppressFollowOnce = true;
-  await boot();
+  commander.held = false;
+  if (booting) await poll(true);
+  else await boot();
 }
 async function openDemo() {
   const btn = $("welcome-demo");
@@ -2533,11 +3631,14 @@ function setDoctorDetail(open) {
   btn.textContent = open ? "收起指引" : "查看安装指引";
   btn.setAttribute("aria-expanded", open ? "true" : "false");
 }
+function updateCloseCopy() {
+  $("close-desc").textContent = "收进系统托盘后，本地服务（127.0.0.1:" + (runtime.port || 8765) +
+    "）、任务通知与当前 Claude 会话都会保持运行。后台已派出的 agent 无论选哪项都不会中断。";
+}
 function showCloseDialog() {
   if (!runtime) return;
   $("close-remember").checked = false;
-  $("close-desc").textContent = "收进系统托盘后，127.0.0.1:" + (runtime.port || 8765) +
-    " 网页端与任务通知会继续工作。无论选哪项，后台正在跑的 agent 都不会中断。";
+  updateCloseCopy();
   $("close-dialog").hidden = false;
   focusButton("close-tray");
 }
@@ -2546,9 +3647,14 @@ function chooseClose(choice) {
   $("close-dialog").hidden = true;
   callDesk("close_choice", choice, remember);
 }
-function askQuit(n) {
+function askQuit(n, sessions) {
   const count = Math.max(0, parseInt(n, 10) || 0);
-  $("quit-desc").textContent = count > 0
+  const live = sessions ?? Object.values(commander.summary?.sessions || {}).filter(session => session.alive).length;
+  $("quit-tray").hidden = !live;
+  $("quit-desc").textContent = live && count
+    ? "当前有 " + count + " 项后台任务在跑，且 " + live + " 个项目里还有活跃的 Claude 会话。退出后，后台派出的 agent 会继续完成，内置 Claude 会话会优雅结束（下次可用「继续上次对话」接上）。"
+    : live ? "当前有 " + live + " 个活跃的 Claude 会话，退出后将优雅结束。对话记录已由 Claude Code 保存，下次可继续。"
+    : count > 0
     ? "还有 " + count + " 个任务在跑。退出 orch 不会停止它们，它们会照常跑完并写回执。"
     : "退出 orch 后，网页副屏与任务通知会停止。";
   $("quit-dialog").hidden = false;
@@ -2671,7 +3777,8 @@ function tickCharacters() {
     line = line.replace("{elapsed}", elapsed);
     if (bay.status.textContent !== status) bay.status.textContent = status;
     if (bay.bubble.textContent !== line) bay.bubble.textContent = line;
-    bay.badge.title = bay.name + "，" + status;
+    if (bay.key === "claude") paintCommanderCharacter(bay);
+    bay.badge.title = bay.name + "，" + bay.status.textContent;
     bay.badge.setAttribute("aria-label", bay.badge.title);
   }
 }
@@ -2715,7 +3822,7 @@ function renderCharacters(projectChanged) {
     const detailText = bay.view.detail && bay.view.detail !== CHAR_STATUS[pose] ? bay.view.detail : "";
     setCharacterText(bay.detail, detailText);
     setCharacterText(bay.task, bay.view.title);
-    if (!bay.portraitToken || pose !== was) showPortrait(bay, pose);
+    if (bay.key !== "claude" && (!bay.portraitToken || pose !== was)) showPortrait(bay, pose);
     if (projectChanged || pose !== was) {
       clearTimeout(bay.celebration);
       bay.el.classList.remove("is-celebrating");
@@ -2947,7 +4054,7 @@ function syncOptics() {
   const lite = autoLite || lsGet("orch.glass") === "lite";
   document.documentElement.dataset.glass = lite ? "lite" : "full";
   document.body.toggleAttribute("data-page-hidden", document.hidden);
-  const run = !document.hidden && !reduced && !lite;
+  const run = !commanderWindow && !document.hidden && !reduced && !lite;
   $("glass-tilt").hidden = !canRequestTilt || orientationAllowed || reduced || lite;
   if (opticsRunning === run) return;
   opticsRunning = run;
@@ -3267,13 +4374,17 @@ function bindShellUI() {
   $("close-cancel").onclick = () => { $("close-dialog").hidden = true; };
   $("quit-yes").onclick = () => { $("quit-dialog").hidden = true; callDesk("quit"); };
   $("quit-no").onclick = () => { $("quit-dialog").hidden = true; };
+  $("quit-tray").onclick = () => {
+    $("quit-dialog").hidden = true;
+    callDesk("close_choice", "tray", false);
+  };
   for (const id of ["init-card", "close-dialog", "quit-dialog"]) {
     $(id).addEventListener("click", ev => {
       if (ev.target === $(id)) $(id).hidden = true;
     });
   }
   document.addEventListener("keydown", ev => {
-    if ($("history-dialog").open) return;
+    if (document.querySelector("dialog[open]") || (ev.key === "Escape" && commanderFocused())) return;
     if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.code === "KeyC" || ev.key === "c" || ev.key === "C")) {
       ev.preventDefault();
       if (!ev.repeat) toggleCharacterStage();
@@ -3321,7 +4432,7 @@ function bindShellUI() {
 }
 
 
-function apply(data) {
+function apply(data, activitySwitched) {
   const projectChanged = !!state.projectId && state.projectId !== data.project_id;
   if (projectChanged) {
     hoverKey = null;
@@ -3331,6 +4442,18 @@ function apply(data) {
   state = {project:data.project || "", projectId:data.project_id || "", projectPath:data.project_path || "",
            agents:data.agents || [], runs:data.runs || [], workflow:data.workflow || null,
            characters:data.characters || {}};
+  const waiting = Object.entries(data.console?.sessions || {})
+    .filter(([, session]) => session.state === "awaiting_approval").map(([id]) => id).sort().join(",");
+  const decisionsChanged = waiting !== commander.waiting;
+  commander.waiting = waiting;
+  commander.summary = data.console || null;
+  // follow_activity 可能先更新项目，再发布切换记录。保护不依赖该记录的到达顺序。
+  const mayFollow = activitySwitched || (desktopUI && projectChanged && !suppressFollowOnce);
+  syncCommanderProject(commanderProject(), mayFollow);
+  const session = commanderSession(commander.project?.id);
+  if (!commanderIsOpen() && session) setCommanderState(session.state || null);
+  if (paletteOpen && decisionsChanged) renderPalette();
+  scheduleCommanderPoll();
   if (sel && !curRun()) closeDrawer();
   renderTop();
   renderLanes();
@@ -3339,7 +4462,7 @@ function apply(data) {
   renderEvents();
   renderFlow();
   renderBroadcast();
-  updateTabTitle();
+  if (!commanderWindow) updateTabTitle();
   if (moreMenuOpen && historyMenuScope?.id !== historyScope()?.id) readHistory();
   if (sel) {
     renderDrawerHead();
@@ -3368,6 +4491,7 @@ async function poll(refresh = false) {
     setSync(true);
     if (lockedId) clearLock(true);
     showWelcome();
+    syncCommanderProject(null, false);
     if (Date.now() - projectsLoaded > 3000) loadProjects();
     return;
   }
@@ -3376,11 +4500,13 @@ async function poll(refresh = false) {
     const ap = activeProject();
     const detail = r.data && (r.data.detail || r.data.error);
     showState(projectState(ap, detail), ap, detail);
+    syncCommanderProject(null, false);
     return;
   }
   if (r.status === 404) {
     setSync(true);
     showState("invalid", activeProject());
+    syncCommanderProject(null, false);
     return;
   }
   if (!r.ok || !r.data) { disconnect(); return; }
@@ -3390,6 +4516,7 @@ async function poll(refresh = false) {
   if (!lockedId && shown && (!shown.valid || shown.error)) {
     setSync(true);
     showState(projectState(shown, shown.error), shown, shown.error);
+    syncCommanderProject(null, false);
     return;
   }
   connected = true;
@@ -3403,21 +4530,24 @@ async function poll(refresh = false) {
   }
   hideState();
   hideWelcome();
-  apply(data);
   // 别的项目开始了任务，看板自动切了过去：提示一下，并给「切回」按钮
   const ls = data.last_switch;
   let activitySwitched = false;
   if (ls && ls.id !== lastSwitchId) {
     const firstPoll = lastSwitchId === undefined;
     lastSwitchId = ls.id;
-    if (!firstPoll && !lockedId) { showActivitySwitch(ls); activitySwitched = true; }
+    if (!firstPoll && !lockedId && ls.to?.id === data.project_id && !suppressFollowOnce) {
+      showActivitySwitch(ls);
+      activitySwitched = true;
+    }
   } else if (!ls && lastSwitchId === undefined) {
     lastSwitchId = null;
   }
+  apply(data, activitySwitched);
   if (!desktopUI && !lockedId && prevId && data.project_id && prevId !== data.project_id) {
     if (!suppressFollowOnce && !activitySwitched) showFollow(prevId, data.project);
-    suppressFollowOnce = false;
   }
+  suppressFollowOnce = false;
   if (runtime && runtime.active_project && data.project_id === runtime.active_project.id) {
     runtime.active_project.name = data.project;
   }
@@ -3486,6 +4616,7 @@ reduced = motionPreference.matches;
 collapsed = lsGet("orch.collapsed") === "1";
 statsMode = lsGet("orch.stats") === "1";
 bindCharacters();
+bindCommander();
 bindOptics();
 bindHistory();
 applyCollapsed(false);

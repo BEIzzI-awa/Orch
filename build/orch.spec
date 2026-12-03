@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable,
     VarFileInfo, VarStruct, VSVersionInfo,
@@ -41,7 +41,10 @@ def windows_version(filename, description):
     )
 
 
+winpty_datas, winpty_binaries, winpty_hiddenimports = collect_all("winpty", include_py_files=False)
+
 hiddenimports = [
+    "console",
     "webview.platforms.edgechromium",
     "webview.platforms.winforms",
     "clr",
@@ -50,6 +53,7 @@ hiddenimports = [
     "pystray._win32",
     *collect_submodules("clr_loader"),
     *collect_submodules("pythonnet"),
+    *winpty_hiddenimports,
 ]
 
 # The webview hook collects the Windows assemblies and native loaders in lib/.
@@ -64,7 +68,12 @@ datas = [
     *collect_data_files("webview", subdir="js"),
     *collect_data_files("pythonnet", subdir="runtime"),
     *collect_data_files("clr_loader"),
+    *winpty_datas,
 ]
+xterm_dir = root / "assets" / "vendor" / "xterm"
+for name in ("xterm.js", "xterm.css", "addon-fit.js", "LICENSE-xterm.txt", "LICENSE-addon-fit.txt"):
+    datas.append((str(xterm_dir / name), "assets/vendor/xterm"))
+
 brand = root / "assets" / "brand"
 # Pack top-level artwork and icons, excluding the raw/ and prompts/ directories.
 datas.extend((str(path), "assets/brand") for path in sorted(brand.iterdir()) if path.is_file())
@@ -76,12 +85,14 @@ for character in ("claude", "chatgpt", "gemini", "deepseek"):
 cli = Analysis(
     [str(root / "orch.py")],
     pathex=[str(root)],
+    binaries=winpty_binaries,
     datas=datas,
     hiddenimports=[*hiddenimports, "desktop"],
 )
 desktop = Analysis(
     [str(root / "desktop.py")],
     pathex=[str(root)],
+    binaries=winpty_binaries,
     datas=datas,
     hiddenimports=hiddenimports,
 )

@@ -44,6 +44,11 @@ function Invoke-SmokeTest([string]$Bundle, [string]$Version) {
             throw "打包产物缺少 $file"
         }
     }
+    $xterm = Join-Path $Bundle '_internal\assets\vendor\xterm\xterm.js'
+    if (-not (Test-Path -LiteralPath $xterm -PathType Leaf)) {
+        throw "打包产物缺少 $xterm"
+    }
+    Write-Host '通过  包内包含 xterm.js'
     foreach ($exe in @($cli, $desktop)) {
         $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
         if ($metadata.ProductName -cne 'Orch' -or $metadata.FileVersion -cne $Version) {
@@ -131,6 +136,16 @@ cmd = ["cmd", "/c", "echo ok"]
         }
         Write-Host '通过  orch-desk.exe --smoke'
 
+        $process = Start-Process -FilePath $desktop -WorkingDirectory $smokeDir -WindowStyle Hidden -Wait -PassThru -ArgumentList '--console-selftest'
+        try {
+            if ($process.ExitCode -ne 0) {
+                throw "orch-desk.exe --console-selftest 退出码为 $($process.ExitCode)。"
+            }
+        } finally {
+            $process.Dispose()
+        }
+        Write-Host '通过  orch-desk.exe --console-selftest'
+
         $samples = for ($i = 0; $i -lt 5; $i++) {
             $timer = [Diagnostics.Stopwatch]::StartNew()
             Invoke-Checked $cli @('--version') | Out-Null
@@ -213,7 +228,13 @@ if not os.environ.get('ORCH_PYTHON') and sys.version_info[:2] != (3, 13):
 
     $checkDeps = @'
 from importlib.util import find_spec
-dependencies = {'pyinstaller': 'PyInstaller', 'pywebview': 'webview', 'pystray': 'pystray', 'Pillow': 'PIL'}
+dependencies = {
+    'pyinstaller': 'PyInstaller',
+    'pywebview': 'webview',
+    'pystray': 'pystray',
+    'Pillow': 'PIL',
+    'pywinpty': 'winpty',
+}
 print(' '.join(package for package, module in dependencies.items() if find_spec(module) is None))
 '@
     $missing = Invoke-Checked $python @('-c', $checkDeps)

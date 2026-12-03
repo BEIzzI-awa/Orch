@@ -1,0 +1,11 @@
+{
+  "task": "tasks/console-fix1.md",
+  "status": "done",
+  "files_changed": ["dashboard.html", "desktop.py", "receipts/console-fix1.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_console tests.test_console_api tests.test_console_ui tests.test_glass_ui tests.test_dashboard tests.test_desktop_shell -v",
+    "passed": true,
+    "summary": "用随附 Python 和 PYTHONUTF8=1 执行指定命令，64 项中 63 项通过，0 项失败。真实 ConPTY 回显因缺少 pywinpty 跳过。Node 语法检查、Chromium 模拟交互和 1440px / 375px 截图检查、原生窗口模拟及 git diff --check 均通过。"
+  },
+  "notes": "1. 已改 / 进度条按 started 或 created 计算耗时，模拟运行记录显示 01:05。\n2. 已改 / 欢迎页和状态页显示时收起主窗指挥席并禁用展开入口，恢复正常舞台时恢复展开偏好。独立副窗可展示未选项目引导。\n3. 已改 / 副窗置顶绑定本窗，主窗运行时轮询仅刷新主窗置顶状态。\n4. 已改 / 网页副屏默认收起，手动打开后保留可聚焦的「收起」按钮，只显示网页支持的控件。桌面桥就绪后才应用桌面展开偏好。\n5. 已改 / 创建和同步副窗时使用带当前项目名的原生标题，页面标题使用相同格式，无项目时为「orch · 指挥席」。\n6. 已改 / 会话断开气泡原样采用「刚才连接断了，点「继续上次对话」我马上回来。」\n7. 已改 / 指挥席收起时从项目会话摘要同步角色状态、回应计时和完成反馈，等你确认期间保留对应气泡。\n8. 已改 / 1200px 起指挥席叠层为 21，宽屏并排查看日志时终端位于黑幕上方。\n9. 已改 / 区分找不到 Claude CLI 和内置终端不可用，终端轮询恢复成功后清除上次连接错误。\n10. 已改 / 两个居中弹窗沿用历史弹窗入场，减弱动效时为 150ms。重启弹窗使用验收原文及主按钮，取消和 Esc 都归还焦点。\n11. 已改 / 待确认标签加胶囊边框，纳入项目名称列，和运行徽标、置顶按钮同排。胶囊左右 6px 依验收指定值，沿用相邻项目徽标的紧凑尺寸。\n12. 已改 / 新任务提示照抄验收文案，保持原项目时常驻「切回当前」。回应指示灯为 2.4 秒，命令代码用等宽字体，宽度数值与标签同行并使用等宽数字，四个快捷按钮使用验收指定 title。\n核对通过项、既有元素 ID、桌面桥及后端接口保持原样。原生标题与置顶使用模拟窗口验证，真实 Windows 副窗和 Claude 会话未实测。"
+}

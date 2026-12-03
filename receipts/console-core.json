@@ -1,0 +1,11 @@
+{
+  "task": "tasks/console-core.md",
+  "status": "done",
+  "files_changed": ["console.py", "orch.py", "desktop.py", "receipts/console-core.json"],
+  "tests": {
+    "command": "python -m unittest tests.test_console tests.test_console_api -v；python -m unittest discover tests；python desktop.py --console-selftest",
+    "passed": false,
+    "summary": "定向 18 项，17 项通过，实 ConPTY 用例因沙箱无法加载 pywinpty 原生 DLL 而跳过。全量 169 项，163 项通过、1 项跳过、5 项受原生依赖限制。Pillow _imaging 加载失败影响托盘图像 1 项，FFmpeg 退出 0xC0000142 影响既有音频测试 4 项。源码 --console-selftest 在沙箱退出 1，原因为 pywinpty 原生 DLL 加载失败。测试使用工作区临时 Python 和现有 .orch/testsite 临时目录兼容配置。模拟检查通过，覆盖双窗口项目绑定、长轮询读回、审批中退出、托盘去重、副窗置顶和注册表调用。"
+  },
+  "notes": "桌面和独立小窗共用 Api，每个窗口保留自己的终端项目绑定。退出时若仍在权限确认界面，先发 Esc，看到输入提示后才发 /exit，避免回车选中默认同意项。请主控在本机复跑两条 unittest 命令和 orch-desk.exe --console-selftest，并实测首次打开项目唤醒 Claude、外部终端回退、小窗拆合、通知点击唤回及打包版 HKCU Run 项的写入与删除。沙箱策略拒绝递归清理，临时测试目录 .orch/console-test-runtime、.orch/console-test-runtime312 和 .orch/console-test-work 留在 Git 忽略目录中。"
+}

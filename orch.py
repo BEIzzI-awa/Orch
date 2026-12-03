@@ -386,6 +386,33 @@ def project_id(path: str | Path) -> str:
     return hashlib.sha1(os.path.normcase(str(Path(path).resolve())).encode("utf-8")).hexdigest()[:10]
 
 
+_SETTING_DEFAULTS = {
+    "restore_last_project": True,
+    "launch_claude": "embedded",
+    "console_resume": True,
+    "autostart_tray": False,
+    "console_width": 420,
+    "close_behavior": "ask",
+}
+_SETTING_CHOICES = {
+    "launch_claude": ("embedded", "external", "manual"),
+    "close_behavior": ("ask", "tray", "quit"),
+}
+_XTERM_ASSETS = {
+    f"/assets/vendor/xterm/{name}": content_type
+    for name, content_type in (("xterm.js", "text/javascript"), ("xterm.css", "text/css"),
+                               ("addon-fit.js", "text/javascript"))
+}
+
+
+def _valid_setting(key: str, value) -> bool:
+    if key not in _SETTING_DEFAULTS or type(value) is not type(_SETTING_DEFAULTS[key]):
+        return False
+    if key in _SETTING_CHOICES:
+        return value in _SETTING_CHOICES[key]
+    return key != "console_width" or 360 <= value <= 640
+
+
 class AppState:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path is not None else app_dir() / "state.json"
@@ -474,6 +501,29 @@ class AppState:
         with self._mutex, self._write_lock():
             self._refresh()
             self._save()
+
+    def _settings(self) -> dict:
+        return {key: self.data[key] if _valid_setting(key, self.data.get(key)) else default
+                for key, default in _SETTING_DEFAULTS.items()}
+
+    def settings(self) -> dict:
+        with self._mutex:
+            self._refresh()
+            return self._settings()
+
+    def update_settings(self, changes: dict) -> dict:
+        with self._mutex, self._write_lock():
+            self._refresh()
+            previous = {key: self.data[key] for key in changes if key in self.data}
+            self.data.update(changes)
+            try:
+                self._save()
+            except OSError:
+                for key in changes:
+                    self.data.pop(key, None)
+                self.data.update(previous)
+                raise
+            return self._settings()
 
     def touch_project(self, path) -> dict:
         return self._touch_project(path)
@@ -2129,7 +2179,14 @@ class DashboardState:
         self.hooks: dict = {}
         self._clients: dict[str, float] = {}
         self._lock = threading.RLock()
+        self._settings_lock = threading.Lock()
         self.last_switch: dict | None = None   # 最近一次「别的项目开始任务 → 自动切过去」
+
+    def console_summary(self) -> dict | None:
+        if self.mode != "desktop":
+            return None
+        hook = self.hooks.get("console_summary")
+        return {"available": False, "sessions": {}, **(hook() if hook else {})}
 
     def follow_activity(self, path) -> dict:
         """别的项目开始了任务：切过去，并记下从哪切来的，页面据此提示「切回」。"""
@@ -2181,6 +2238,9 @@ class DashboardState:
         with self._lock:
             self.app._touch_project(ctx.root, activate=True)
             self.ctx = ctx
+        hook = self.hooks.get("project_opened")
+        if hook is not None:
+            hook(ctx)
         return {"ok": True, "project": _project_info(ctx)}
 
     def open_demo(self) -> dict:
@@ -2274,6 +2334,16 @@ def make_handler(state_or_ctx):
                 raise ValueError
             return data
 
+        def _discard_body(self):
+            # Windows may reset the connection if a small request body is left unread.
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if 0 < size <= 65_536:
+                    self.connection.settimeout(0.5)
+                    self.rfile.read(size)
+            except (OSError, ValueError):
+                pass
+
         def do_GET(self):
             u = urlparse(self.path)
             state.note_client(self.headers.get("X-Orch-Client", ""))
@@ -2283,6 +2353,19 @@ def make_handler(state_or_ctx):
                 return self._runtime()
             if u.path == "/api/projects":
                 return self._projects()
+            if u.path == "/api/settings":
+                return self._json(state.app.settings())
+            if u.path == "/api/console/state":
+                return self._json({"console": state.console_summary()})
+            if u.path in _XTERM_ASSETS:
+                try:
+                    path = resource_path("assets").resolve() / u.path.removeprefix("/assets/")
+                    if path.resolve() != path:
+                        return self._send(404, b"not found", "text/plain")
+                    body = path.read_bytes()
+                except (OSError, RuntimeError):
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, body, _XTERM_ASSETS[u.path], cache="public, max-age=3600")
             brand = BRAND_ASSET.fullmatch(u.path)
             if u.path == "/favicon.ico" or brand:
                 name = brand[1] if brand else "orch.ico"
@@ -2344,7 +2427,8 @@ def make_handler(state_or_ctx):
                 return self._json({"project": ctx.root.name, "agents": agents,
                                    "runs": runs, "now": now.isoformat(timespec="seconds"), "workflow": wf,
                                    "characters": chars, "last_switch": state.last_switch,
-                                   "project_id": cur_id, "project_path": str(ctx.root)})
+                                   "project_id": cur_id, "project_path": str(ctx.root),
+                                   "console": state.console_summary()})
             if u.path == "/api/log":
                 rid = q.get("id", [""])[0]
                 try:
@@ -2384,21 +2468,29 @@ def make_handler(state_or_ctx):
         def do_POST(self):
             u = urlparse(self.path)
             state.note_client(self.headers.get("X-Orch-Client", ""))
+            if u.path.startswith(("/api/console/", "/api/commander/")):
+                self._discard_body()
+                return self._send(404, b"not found", "text/plain")
             if self.headers.get("X-Orch") != "1":  # 防止其他网页跨站调用
-                # Windows 关闭带有未读请求体的连接时，客户端可能收不到 403。
-                try:
-                    size = int(self.headers.get("Content-Length", "0"))
-                    if 0 < size <= 65_536:
-                        self.connection.settimeout(0.5)
-                        self.rfile.read(size)
-                except (OSError, ValueError):
-                    pass
+                self._discard_body()
                 return self._json({"error": "forbidden"}, 403)
             history_action = u.path in ("/api/history/clear", "/api/history/restore")
             try:
-                data = self._read_json(required=history_action)
+                data = self._read_json(required=history_action or u.path == "/api/settings")
             except (ValueError, OverflowError):
                 return self._json({"error": "请求体必须是 JSON 对象"}, 400)
+            if u.path == "/api/settings":
+                if any(not _valid_setting(key, value) for key, value in data.items()):
+                    return self._json({"error": "设置项或取值无效"}, 400)
+                try:
+                    with state._settings_lock:
+                        settings = state.app.update_settings(data)
+                        hook = state.hooks.get("settings_changed")
+                        if hook is not None:
+                            hook(settings.copy())
+                except OSError as exc:
+                    return self._json({"error": f"保存设置失败：{exc}"}, 500)
+                return self._json(settings)
             if history_action:
                 restoring = u.path == "/api/history/restore"
                 batch = data.get("batch")

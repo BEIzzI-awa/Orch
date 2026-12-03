@@ -1,0 +1,18 @@
+{
+  "task": "tasks/console-build.md",
+  "status": "partial",
+  "files_changed": [
+    "VERSION",
+    "build/orch.spec",
+    "build.ps1",
+    "build/installer.iss",
+    "docs/QUICKSTART.md",
+    "receipts/console-build.json"
+  ],
+  "tests": {
+    "command": "powershell -ExecutionPolicy Bypass -File build.ps1",
+    "passed": false,
+    "summary": "退出码 1。沙箱拒绝启动本机 Python 3.13（Access is denied），流程停在 Python 平台检查。PowerShell 语法、git diff --check、5 个 xterm 文件清单，以及新增冒烟检查的模拟成功和失败路径均已通过。"
+  },
+  "notes": "打包改动已完成。请主控在本机运行构建命令，验证真实 ConPTY 自检、隐私扫描和安装包编译。退出码 0 时应生成 dist/Orch-Setup-0.5.0-win64.exe 和 dist/Orch-Portable-0.5.0-win64.zip。"
+}
