@@ -2,8 +2,25 @@ import argparse
 import io
 import os
 from pathlib import Path
+import re
 import subprocess
 import zipfile
+
+# GitHub 托管的 Windows 构建机，用户名固定是 runneradmin。pywinpty 的预编译文件也是在同名用户的机器上
+# 编出来的，里面带着它自己的 Rust 依赖路径（C:\Users\runneradmin\.cargo\...，3.1.2 里有 42 处），
+# 和「当前用户目录」撞名，但不是这台机器写进去的。
+# 例外只在三个条件同时成立时生效：用户名是 runneradmin、文件在 _internal/winpty/ 下、
+# 路径紧跟着 .cargo。这些文件里别的用户目录写法照样会被报出来。
+CI_USERNAME = "runneradmin"
+CI_VENDOR_DIRS = ("_internal/winpty/",)
+_CI_VENDOR_BUILD_PATH = re.compile(rb"c:[\\/]+users[\\/]+runneradmin[\\/]+\.cargo(?=[\\/])", re.IGNORECASE)
+
+
+def strip_vendor_build_paths(where, data, username):
+    """返回 (去掉第三方构建路径后的内容, 去掉了几处)。不满足条件时原样返回。"""
+    if (username or "").lower() != CI_USERNAME or not where.startswith(CI_VENDOR_DIRS):
+        return data, 0
+    return _CI_VENDOR_BUILD_PATH.subn(b"<vendor-build-path>", data)
 
 
 def privacy_patterns():
@@ -64,7 +81,7 @@ def check_pyinstaller(path, where, patterns, hits):
                     check_bytes(f"{member}!{module}", payload, patterns, hits)
 
 
-def scan(bundle, patterns):
+def scan(bundle, patterns, username=""):
     hits = set()
     file_count = 0
 
@@ -84,6 +101,10 @@ def scan(bundle, patterns):
                 raise RuntimeError(f"unexpected non-file in bundle: {where}")
             file_count += 1
             data = path.read_bytes()
+            data, ignored = strip_vendor_build_paths(where, data, username)
+            if ignored:
+                print(f"Privacy note: {where} has {ignored} third-party build path(s) under "
+                      f"C:\\Users\\{CI_USERNAME}\\.cargo; not from this machine, ignored on CI.")
             check_bytes(where, data, patterns, hits)
             if path.suffix.lower() == ".zip":
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -105,7 +126,7 @@ def main():
     try:
         if not bundle.is_dir():
             raise RuntimeError(f"bundle directory does not exist: {bundle}")
-        file_count, hits = scan(bundle, privacy_patterns())
+        file_count, hits = scan(bundle, privacy_patterns(), os.environ.get("USERNAME", ""))
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
         raise SystemExit(f"Privacy scan failed: {error}") from error
     for where, label in hits:
