@@ -74,6 +74,11 @@ xterm_dir = root / "assets" / "vendor" / "xterm"
 for name in ("xterm.js", "xterm.css", "addon-fit.js", "LICENSE-xterm.txt", "LICENSE-addon-fit.txt"):
     datas.append((str(xterm_dir / name), "assets/vendor/xterm"))
 
+fonts = root / "assets" / "fonts"
+for path in sorted(fonts.iterdir()):
+    if path.is_file() and path.suffix in (".woff2", ".txt"):
+        datas.append((str(path), "assets/fonts"))
+
 brand = root / "assets" / "brand"
 # Pack top-level artwork and icons, excluding the raw/ and prompts/ directories.
 datas.extend((str(path), "assets/brand") for path in sorted(brand.iterdir()) if path.is_file())

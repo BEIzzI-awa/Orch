@@ -1,6 +1,6 @@
-# 设计 skills
+# 内置 skills
 
-做设计时，先读 design，再按场景查对应的规范。
+做设计时，先读 design，再按场景查对应的规范。总指挥写方案、派活、验收前读 orch-conductor。
 
 | 名字 | 用途 |
 |---|---|
@@ -12,3 +12,4 @@
 | [design-film](design-film/SKILL.md) | 分镜剪辑、色彩脚本、二次元光影、AVG 界面 |
 | [design-dataviz](design-dataviz/SKILL.md) | 图表 |
 | [design-copywriting](design-copywriting/SKILL.md) | 文案 |
+| [orch-conductor](orch-conductor/SKILL.md) | 总指挥怎么用 orch 指挥别的 AI：派还是自己做、拆单、派活单写法、档位（轻 / 中 / 重）、并行、验收返工、记账 |

@@ -35,7 +35,7 @@ class DashboardHtmlTest(unittest.TestCase):
         self.assertIn("Escape", HTML)
 
     def test_copy(self):
-        for s in ("选一个项目目录，开始指挥", "选择项目目录", "初始化并进入", "换个目录",
+        for s in ("选一座项目，点亮你的协作星图", "选择项目目录", "初始化并进入", "换个目录",
                   "关闭窗口后要保留指挥台吗？", "收进托盘", "直接退出", "记住这次选择",
                   "桌面主机在线 · 唤回窗口", "已随桌面切换至", "锁定原项目",
                   "已与 orch 指挥台断开连接", "在浏览器打开", "复制地址", "agents.toml 解析失败",

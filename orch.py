@@ -73,6 +73,7 @@ CHARACTER_ASSET = re.compile(
     r"/assets/characters/(claude|chatgpt|gemini|deepseek)/(idle|working|done|failed)\.(webp|png)"
 )
 BRAND_ASSET = re.compile(r"/assets/brand/((?:icon-(?:16|32|64|256)|tray-base)\.png|orch\.ico)")
+FONT_ASSET = re.compile(r"/assets/fonts/([\w.-]+\.(woff2|txt))")
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -150,6 +151,12 @@ color = "#C9C3F0"
 cmd = ["codex", "exec", "-s", "workspace-write", "--color", "never", "-"]
 quota_probe = "codex"   # 派活前读 ~/.codex/sessions 里最近的额度快照，用完了就直接跳到下一个
 
+# 自动选模型的自定义档位。启用此表会整体覆盖内置档位参数。
+# [agents.codex.tiers]
+# light = ["-c", 'model_reasoning_effort="low"']
+# standard = ["-c", 'model_reasoning_effort="medium"']
+# heavy = ["-c", 'model_reasoning_effort="high"']
+
 [agents.claude-review]
 label = "Claude Review"
 role = "审查 PR（只读）"
@@ -176,6 +183,7 @@ TASK_TEMPLATE = """\
 # 派活单：<标题>
 
 类型：复杂   <!-- 可选复杂、简单或调研。优先派给 Codex。Codex 未安装或额度不够时，复杂交还主控，简单交给 DeepSeek，调研由 Gemini 和 DeepSeek 并行。 -->
+档位：标准   <!-- 轻 / 中 / 重。开了「自动按任务大小选模型」时由 Claude 填，判定规则见 skills/orch-conductor -->
 
 <!-- 写派活单时省 token 的规矩（写完可删掉这段注释）：
      - 一张派活单只交一件成块的东西（例如一章、一个模块），不要串好几件。
@@ -231,6 +239,7 @@ CLAUDE_SECTION = """\
    列出关键差异和各自的取舍，可以附 Claude 的推荐。然后**停下来，等用户裁定**（不要自己合并）。
 4. 裁定后，Claude 写定设计规范、接口和验收标准（能自动化的先写成会失败的测试），
    照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`，开头写明 `类型：复杂`、`类型：简单` 或 `类型：调研`。
+   开了自动选模型时，派活单必须写档位和一句理由（规则见内置 skill `orch-conductor`）。
 5. `python orch.py dispatch tasks/<名字>.md` 默认在后台派活，再用 `python orch.py wait <id>` 等结果。按 `agents.toml` 的 `[settings.lanes]` 分道：
    三种类型都是 Codex 优先；Codex 未安装或额度用完（派活前探测到，或运行中报额度错误）时：简单 → 自动交给 DeepSeek；调研 → 自动交给 Gemini 和 DeepSeek 并行（结果在 `research/<单名>-<agent>.md`，回执 `receipts/<单名>.<agent>.json`，由 Claude 对照合并）；复杂 → `dispatch` 退出码 4 / `wait` 显示「交还主控」，**Claude 直接在自己的会话里做**。`wait` 会跟到接手的任务。
    前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。
@@ -417,10 +426,15 @@ _SETTING_DEFAULTS = {
     "autostart_tray": False,
     "console_width": 420,
     "close_behavior": "ask",
+    "auto_model": False,
+    "theme": "twilight",
+    "starfield": "dynamic",
 }
 _SETTING_CHOICES = {
     "launch_claude": ("embedded", "external", "manual"),
     "close_behavior": ("ask", "tray", "quit"),
+    "theme": ("twilight", "lumen"),
+    "starfield": ("dynamic", "static", "off"),
 }
 _XTERM_ASSETS = {
     f"/assets/vendor/xterm/{name}": content_type
@@ -1250,13 +1264,120 @@ def log_tail(path: Path, size: int = 4000) -> str:
 
 # ───────────────────────── 运行 agent ─────────────────────────
 
+TIERS = ("light", "standard", "heavy")
+_TIER_NAMES = {
+    "轻": "light", "light": "light", "small": "light",
+    "中": "standard", "标准": "standard", "standard": "standard", "medium": "standard",
+    "重": "heavy", "heavy": "heavy", "large": "heavy",
+}
+DEFAULT_TIER_ARGS = {
+    "codex": {tier: ["-c", f'model_reasoning_effort="{effort}"']
+              for tier, effort in zip(TIERS, ("low", "medium", "high"))},
+    "claude": {tier: ["--model", model, "--effort", effort]
+               for tier, model, effort in zip(TIERS, ("haiku", "sonnet", "opus"), ("low", "medium", "high"))},
+    "agy": {tier: ["--effort", effort] for tier, effort in zip(TIERS, ("low", "medium", "high"))},
+}
+
+
+def task_tier(text: str) -> str | None:
+    for value in re.findall(r"^[^\S\r\n]*(?:档位|规模)[^\S\r\n]*[:：][^\S\r\n]*(\w+)[^\S\r\n]*(?=<!--|\r?$)",
+                            text, re.M):
+        tier = _TIER_NAMES.get(value.lower())
+        if tier:
+            return tier
+    return None
+
+
+def _command_name(cmd) -> str:
+    if not cmd:
+        return ""
+    name = Path(str(cmd[0]).replace("\\", "/")).name.lower()
+    return re.sub(r"\.(exe|cmd|bat|ps1)$", "", name)
+
+
+def tier_args(agent: dict, tier: str) -> list[str]:
+    table = agent.get("tiers", DEFAULT_TIER_ARGS.get(_command_name(agent.get("cmd")), {}))
+    args = table.get(tier) if isinstance(table, dict) else None
+    return list(args) if isinstance(args, list) and all(isinstance(arg, str) for arg in args) else []
+
+
+def _cli_flag(args: list[str], index: int) -> tuple[str, str | None, int]:
+    flag, equals, value = args[index].partition("=")
+    flag = "--model" if flag == "-m" else flag
+    if equals:
+        return flag, value, 1
+    if index + 1 < len(args) and not args[index + 1].startswith("-"):
+        return flag, args[index + 1], 2
+    return flag, None, 1
+
+
+def _effort_config(value: str | None) -> str | None:
+    key, equals, raw = (value or "").partition("=")
+    if key.strip() == "model_reasoning_effort" and equals:
+        return raw.strip().strip("\"'")
+    return None
+
+
+def apply_tier(cmd: list[str], args: list[str]) -> list[str]:
+    if not args or not cmd:
+        return cmd.copy()
+    conflicts = {}
+    effort_override = False
+    for i, token in enumerate(args):
+        if token == "--":
+            break
+        if token.startswith("-") and token != "-":
+            flag, value, _ = _cli_flag(args, i)
+            if flag == "-c" and _effort_config(value) is not None:
+                effort_override = True
+            else:
+                conflicts[flag] = conflicts.get(flag, False) or value is not None
+
+    pos = 2 if len(cmd) > 1 and not cmd[1].startswith("-") else 1
+    result = [*cmd[:pos], *args]
+    i = pos
+    while i < len(cmd):
+        if cmd[i] == "--":
+            result.extend(cmd[i:])
+            break
+        flag, value, width = _cli_flag(cmd, i)
+        if flag in conflicts:
+            i += width if conflicts[flag] else 1
+        elif effort_override and flag == "-c" and _effort_config(value) is not None:
+            i += width
+        else:
+            result.append(cmd[i])
+            i += 1
+    return result
+
+
+def _resolved_tier(cmd: list[str]) -> dict:
+    model = effort = None
+    for i, token in enumerate(cmd[1:], 1):
+        if token == "--":
+            break
+        flag, value, _ = _cli_flag(cmd, i)
+        if flag == "--model":
+            model = value
+        elif flag == "--effort":
+            effort = value
+        elif flag == "-c" and (configured := _effort_config(value)) is not None:
+            effort = configured
+    return {"resolved_model": model, "resolved_effort": effort}
+
+
+def _tier_fields(agent: dict, tier: str | None) -> dict:
+    args = tier_args(agent, tier) if tier else []
+    return {"tier": tier, "tier_args": args} if args else {}
+
+
 def new_id() -> str:
     return dt.datetime.now().strftime("%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:3]
 
 
 def create_run(ctx: Ctx, agent: str, kind: str, title: str, prompt: str, *,
                out: Path | None = None, **extra) -> dict:
-    ctx.agent(agent)  # 校验
+    config = ctx.agent(agent)
     rid = new_id()
     ctx.runs.mkdir(parents=True, exist_ok=True)
     (ctx.runs / f"{rid}.prompt.md").write_text(prompt, encoding="utf-8")
@@ -1269,14 +1390,45 @@ def create_run(ctx: Ctx, agent: str, kind: str, title: str, prompt: str, *,
         "prompt_file": f".orch/runs/{rid}.prompt.md",
     }
     rec.update({k: v for k, v in extra.items() if v is not None})
+    if kind == "dispatch":
+        cmd = apply_tier([str(c) for c in config["cmd"]], rec.get("tier_args") or [])
+        rec.update(_resolved_tier(cmd))
     ctx.save_run(rec)
     return rec
+
+
+def _escalate_dispatch(ctx: Ctx, rec: dict, agent: dict, prompt: str) -> str | None:
+    tier = rec.get("tier")
+    if (rec.get("kind") != "dispatch" or tier not in TIERS[:-1] or rec.get("tier_from")
+            or rec.get("escalated_to") or rec.get("quota_exhausted") or rec.get("handed_to_agent")
+            or rec.get("status") == "stopped"
+            or (rec.get("status") != "failed" and rec.get("receipt_status") != "blocked")
+            or not AppState().settings()["auto_model"]):
+        return None
+    fields = _tier_fields(agent, TIERS[TIERS.index(tier) + 1])
+    if not fields:
+        return None
+    keep = {key: rec[key] for key in ("task", "receipt", "lane", "chain", "group") if key in rec}
+    if rec.get("receipt"):
+        receipt = ctx.root / rec["receipt"]
+        archived = receipt.with_name(f"{receipt.stem}.{rec['id']}.old.json")
+        try:
+            receipt.rename(archived)
+        except FileNotFoundError:
+            pass
+        else:
+            rec["receipt"] = ctx.rel(archived)
+    new = create_run(ctx, rec["agent"], "dispatch", rec["title"], prompt,
+                     out=(ctx.root / rec["out"]) if rec.get("out") else None,
+                     tier_from=tier, **fields, **keep)
+    return new["id"]
 
 
 def execute(ctx: Ctx, rid: str, echo: bool) -> int:
     rec = ctx.load_run(rid)
     agent = ctx.agent(rec["agent"])
-    cmd = [str(c) for c in agent["cmd"]]
+    argv = apply_tier([str(c) for c in agent["cmd"]], rec.get("tier_args") or [])
+    cmd = argv.copy()
     log_path = ctx.root / rec["log"]
     log_path.parent.mkdir(parents=True, exist_ok=True)
     lock = threading.Lock()
@@ -1295,13 +1447,28 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
 
     def finish(status: str, code, **kw):
         latest = ctx.load_run(rid)
-        latest.update(status=status, exit_code=code, ended=now_iso(), **kw)
+        latest.update(status=status, exit_code=code, ended=now_iso(), **resolution, **kw)
         if not latest.get("started"):
             latest["started"] = latest["ended"]
+        try:
+            escalated_to = _escalate_dispatch(ctx, latest, agent, prompt_text)
+        except OSError as exc:
+            escalated_to = None
+            latest["warning"] = f"创建升档任务失败：{exc}"
+        if escalated_to:
+            latest["escalated_to"] = escalated_to
         ctx.save_run(latest)
         logw(f"\n■ {status}  exit={code}  {latest['ended']}\n".encode())
         logf.close()
         return latest
+
+    def follow_escalation(final: dict, code: int) -> int:
+        next_id = final.get("escalated_to")
+        if not next_id:
+            return code
+        if echo:
+            print(f"\n↪ {rec['agent']} 自动升档  id={next_id}\n", flush=True)
+        return execute(ctx, next_id, echo)
 
     prompt_rel = rec.get("prompt_file") or f".orch/runs/{rid}.prompt.md"
     prompt_text = (ctx.root / prompt_rel).read_text(encoding="utf-8")
@@ -1313,11 +1480,12 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
             use_stdin = False
             cmd[i] = c.replace("{prompt_file}", prompt_rel).replace("{prompt}", prompt_text)
 
+    resolution = _resolved_tier(cmd) if rec.get("kind") == "dispatch" else {}
     exe = shutil.which(cmd[0])
     if not exe:
-        finish("failed", 127, error=f"找不到命令 {cmd[0]}，请先安装，或修改 agents.toml",
-               worker_pid=os.getpid())
-        return 127
+        final = finish("failed", 127, error=f"找不到命令 {cmd[0]}，请先安装，或修改 agents.toml",
+                       worker_pid=os.getpid())
+        return follow_escalation(final, 127)
     cmd[0] = exe
 
     env = os.environ.copy()
@@ -1335,12 +1503,12 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
     try:
         proc = subprocess.Popen(cmd, **kw)
     except OSError as e:
-        finish("failed", None, error=f"启动失败：{e}", worker_pid=os.getpid())
-        return 1
+        final = finish("failed", None, error=f"启动失败：{e}", worker_pid=os.getpid())
+        return follow_escalation(final, 1)
 
     rec = ctx.load_run(rid)
     rec.update(status="running", pid=proc.pid, worker_pid=os.getpid(), started=now_iso(),
-               cmd=" ".join(str(c) for c in agent["cmd"]))
+               cmd=" ".join(argv), **resolution)
     ctx.save_run(rec)
     logw(f"▶ [{rec['agent']}] {rec['title']}\n  cmd: {rec['cmd']}\n  {rec['started']}\n\n".encode())
 
@@ -1469,7 +1637,7 @@ def execute(ctx: Ctx, rid: str, echo: bool) -> int:
         if echo:
             print(f"\n↪ {rec['agent']} 额度用完，已交给 {nxt} 接手  id={new['id']}\n", flush=True)
         return execute(ctx, new["id"], echo)
-    return code if status == "done" else (code or 1)
+    return follow_escalation(final, code if status == "done" else (code or 1))
 
 
 def spawn_bg(ctx: Ctx, rid: str):
@@ -1549,7 +1717,10 @@ def launch(ctx: Ctx, rec: dict, bg: bool) -> int:
         return 0
     print(f"▶ id={rec['id']}  agent={rec['agent']}（Ctrl+C 中止）\n")
     code = execute(ctx, rec["id"], echo=True)
-    print_result(ctx, ctx.load_run(rec["id"]))
+    final = ctx.load_run(rec["id"])
+    if final.get("escalated_to"):
+        final = ctx.load_run(final["escalated_to"])
+    print_result(ctx, final)
     return code
 
 
@@ -1613,14 +1784,201 @@ def cmd_init(ctx: Ctx, a):
     print("下一步：orch doctor" if is_frozen() else "下一步：python orch.py doctor")
 
 
+INSTALLERS: dict[str, dict] = {
+    "node": {"label": "Node.js", "group": "base", "exe": "node", "deps": [], "mode": "script",
+             "script": "winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements"},
+    "git": {"label": "Git", "group": "base", "exe": "git", "deps": [], "mode": "script",
+            "script": "winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements"},
+    "claude": {"label": "Claude Code", "group": "agent", "exe": "claude", "deps": ["node"], "mode": "script",
+               "script": "npm install -g @anthropic-ai/claude-code"},
+    "codex": {"label": "Codex", "group": "agent", "exe": "codex", "deps": ["node"], "mode": "script",
+              "script": "npm install -g @openai/codex"},
+    "agy": {"label": "Antigravity CLI", "group": "agent", "exe": "agy", "deps": [], "mode": "script",
+            "script": "irm https://antigravity.google/cli/install.ps1 | iex"},
+    "dsh": {"label": "DeepSeek Harness", "group": "agent", "exe": "dsh", "deps": [], "mode": "page",
+            "url": "https://www.deepseek.com/harness/"},
+}
+_path_lock = threading.Lock()
+_install_lock = threading.Lock()
+_install_queue: list[str] = []
+_installs: dict[str, dict] = {}
+_INSTALL_STAGES = (
+    ("准备环境", r"initializ|prepar|准备"),
+    ("下载安装包", r"download|fetch|extract|install|下载|安装"),
+    ("写入命令路径", r"\bpath\b|shim|路径"),
+    ("复检可用性", r"verif|复检"),
+)
+
+
+def refresh_path() -> None:
+    if os.name != "nt":
+        return
+    import winreg
+
+    with _path_lock:
+        raw_paths = [os.environ.get("PATH", "")]
+        for hive, key in (
+            (winreg.HKEY_CURRENT_USER, r"Environment"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        ):
+            try:
+                with winreg.OpenKey(hive, key) as env:
+                    value, _ = winreg.QueryValueEx(env, "Path")
+                if isinstance(value, str):
+                    raw_paths.append(value)
+            except OSError:
+                continue
+        for var, parts in (
+            ("APPDATA", ("npm",)),
+            ("LOCALAPPDATA", ("agy", "bin")),
+            ("ProgramFiles", ("nodejs",)),
+            ("ProgramFiles", ("Git", "cmd")),
+            ("LOCALAPPDATA", ("Programs", "DeepSeek Harness", "resources", "runtime", "cli", "bin")),
+        ):
+            if base := os.environ.get(var):
+                directory = Path(base, *parts)
+                try:
+                    if directory.is_dir():
+                        raw_paths.append(str(directory))
+                except OSError:
+                    continue
+        paths = {}
+        for raw in raw_paths:
+            for item in os.path.expandvars(raw).split(os.pathsep):
+                if item := item.strip().strip('"'):
+                    paths.setdefault(os.path.normcase(os.path.normpath(item)), item)
+        os.environ["PATH"] = os.pathsep.join(paths.values())
+
+
+def _install_log(kind: str) -> Path:
+    return app_dir() / "installs" / f"{kind}.log"
+
+
+def _install_tail(kind: str) -> list[str]:
+    return log_tail(_install_log(kind)).splitlines()[-3:]
+
+
+def _install_snapshot() -> dict[str, dict]:
+    with _install_lock:
+        statuses = copy.deepcopy(_installs)
+        for kind, row in statuses.items():
+            if row["state"] != "running":
+                continue
+            lines = _install_tail(kind)
+            row["log_tail"] = lines
+            if row["stage"] != "复检可用性":
+                row["stage"] = next(
+                    (stage for stage, pattern in reversed(_INSTALL_STAGES)
+                     if re.search(pattern, "\n".join(lines), re.I)), row["stage"]
+                )
+                _installs[kind]["stage"] = row["stage"]
+        return statuses
+
+
+def tools_report(ctx: Ctx | None) -> list[dict]:
+    refresh_path()
+    agents = ctx.agents() if ctx is not None else {}
+    tools = []
+    for kind, spec in INSTALLERS.items():
+        path = shutil.which(spec["exe"])
+        code, out = _probe([path, "--version"], timeout=5.0) if path else (None, "")
+        version = out.strip().splitlines() if code == 0 else []
+        tools.append({"id": kind, "label": spec["label"], "group": spec["group"],
+                      "ok": bool(path), "version": version[0] if version else None, "can_install": True,
+                      "mode": spec["mode"], "depends_on": list(spec["deps"]),
+                      "agents": [name for name, agent in agents.items()
+                                 if _command_name(agent.get("cmd")) == spec["exe"]]})
+    statuses = _install_snapshot()
+    for tool in tools:
+        tool["install"] = statuses.get(tool["id"])
+    return tools
+
+
+def _run_installer(kind: str) -> int:
+    script = INSTALLERS[kind]["script"]
+    log = _install_log(kind)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    kw = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
+    with log.open("wb") as output:
+        try:
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **kw,
+            )
+        except OSError as exc:
+            output.write(f"{exc}\n".encode("utf-8"))
+            return 127
+    return result.returncode
+
+
+def _install_worker() -> None:
+    while True:
+        with _install_lock:
+            if not _install_queue:
+                return
+            kind = _install_queue[0]
+            row = _installs[kind]
+            row.update(state="running", stage="准备环境", started=now_iso())
+        code = None
+        ok = False
+        try:
+            refresh_path()
+            code = _run_installer(kind)
+            with _install_lock:
+                row["stage"] = "复检可用性"
+            refresh_path()
+            ok = code == 0 and bool(shutil.which(INSTALLERS[kind]["exe"]))
+            lines = _install_tail(kind)
+        except OSError as exc:
+            lines = [str(exc)]
+        with _install_lock:
+            row.update(state="done" if ok else "failed", stage="复检可用性", ended=now_iso(),
+                       exit_code=code, log_tail=lines)
+            _install_queue.pop(0)
+            if not _install_queue:
+                return
+
+
+def _queue_install(kind: str) -> list[str]:
+    refresh_path()
+    with _install_lock:
+        start = not _install_queue
+
+        def add(tool: str):
+            if tool in _install_queue:
+                return
+            spec = INSTALLERS[tool]
+            for dep in spec["deps"]:
+                if not shutil.which(INSTALLERS[dep]["exe"]):
+                    add(dep)
+            _install_queue.append(tool)
+            _installs[tool] = {"state": "queued", "stage": "准备环境", "started": None,
+                               "ended": None, "exit_code": None, "log_tail": []}
+
+        if kind == "all":
+            for tool, spec in INSTALLERS.items():
+                if spec["mode"] == "script" and not shutil.which(spec["exe"]):
+                    add(tool)
+        else:
+            add(kind)
+        queue = _install_queue.copy()
+        if start and queue:
+            threading.Thread(target=_install_worker, daemon=True).start()
+        return queue
+
+
 def doctor_report(ctx: Ctx) -> dict:
+    refresh_path()
     git_path = shutil.which("git")
     agents = []
     for name, ag in ctx.agents().items():
         cmd = ag.get("cmd") or []
         exe = shutil.which(str(cmd[0])) if cmd else None
+        name_on_path = _command_name(cmd)
+        install_kind = next((kind for kind, spec in INSTALLERS.items() if name_on_path == spec["exe"]), None)
         agents.append({"name": name, "label": ag.get("label", name), "ok": bool(exe), "cmd": cmd,
                        "missing": None if exe else str(cmd[0]) if cmd else "?",
+                        "install_kind": install_kind,
                        "quota": quota_block(ctx, name)})
     return {"ok": bool(git_path) and all(agent["ok"] for agent in agents),
             "git": {"ok": bool(git_path), "path": git_path}, "agents": agents,
@@ -1647,10 +2005,7 @@ _account_lock = threading.Lock()
 
 def account_kind(cmd) -> str | None:
     """agent 的命令属于哪家的账号体系（看可执行文件名）。"""
-    if not cmd:
-        return None
-    name = Path(str(cmd[0]).replace("\\", "/")).name.lower()
-    name = re.sub(r"\.(exe|cmd|bat|ps1)$", "", name)
+    name = _command_name(cmd)
     return name if name in ACCOUNT_KINDS else None
 
 
@@ -1730,6 +2085,7 @@ def deepseek_balance(key: str, url: str = "https://api.deepseek.com/user/balance
 
 
 def accounts_report(ctx: Ctx, fresh: bool = False, now: dt.datetime | None = None) -> dict:
+    refresh_path()
     now = now or dt.datetime.now().astimezone()
     accounts: dict[str, dict] = {}
     for name, ag in ctx.agents().items():
@@ -1794,6 +2150,7 @@ def open_login_terminal(kind: str) -> dict:
     spec = ACCOUNT_KINDS.get(kind)
     if not spec:
         return {"ok": False, "error": "不认识的账号类型"}
+    refresh_path()
     if not shutil.which(kind):
         return {"ok": False, "error": f"没有找到命令 {kind}，先安装它"}
     words = [kind, *spec["login"]]
@@ -1888,6 +2245,9 @@ def cmd_dispatch(ctx: Ctx, a):
     if not tp.exists():
         die(f"找不到派活单 {a.task}")
     body = tp.read_text(encoding="utf-8")
+    tier = task_tier(body)
+    if tier and not AppState().settings()["auto_model"]:
+        tier = None
     lane = getattr(a, "lane", None) or task_lane(body)
     lanes = ctx.setting("lanes", {}) or {}
     if a.to:
@@ -1928,11 +2288,11 @@ def cmd_dispatch(ctx: Ctx, a):
             rec = create_run(ctx, ag, "dispatch", title,
                              group_prompt(prompt, ctx.rel(receipt), members, ag, task_rel),
                              task=task_rel, receipt=group_receipt(ctx.rel(receipt), ag),
-                             lane=lane, chain=[], group=members)
+                              lane=lane, chain=[], group=members, **_tier_fields(ctx.agent(ag), tier))
             launch(ctx, rec, True)
         sys.exit(0)
     rec = create_run(ctx, agent, "dispatch", title, prompt, task=task_rel, receipt=ctx.rel(receipt),
-                     lane=lane, chain=rest)
+                     lane=lane, chain=rest, **_tier_fields(ctx.agent(agent), tier))
     sys.exit(launch(ctx, rec, not a.fg))
 
 
@@ -2052,9 +2412,14 @@ def cmd_wait(ctx: Ctx, a):
                 nids = rec.get("handed_to_all") or [rec["handed_to"]]
                 print(f"↪ {rid} [{rec['agent']}] 额度用完，已交给 {rec['handed_to_agent']}  "
                       f"id={' '.join(nids)}")
-                pos = ids.index(rid)
-                ids[pos:pos + 1] = nids
-                pending.update(nids)
+            elif rec.get("escalated_to"):
+                nids = [rec["escalated_to"]]
+                print(f"↪ {rid} [{rec['agent']}] 自动升档  id={nids[0]}")
+            else:
+                continue
+            pos = ids.index(rid)
+            ids[pos:pos + 1] = nids
+            pending.update(nids)
         if pending:
             time.sleep(1)
     worst = 0
@@ -2739,6 +3104,17 @@ def make_handler(state_or_ctx):
                 except (OSError, RuntimeError):
                     return self._send(404, b"not found", "text/plain")
                 return self._send(200, body, _XTERM_ASSETS[u.path], cache="public, max-age=3600")
+            if font := FONT_ASSET.fullmatch(u.path):
+                try:
+                    directory = resource_path("assets/fonts").resolve()
+                    path = directory / font[1]
+                    if path.resolve() != path:
+                        return self._send(404, b"not found", "text/plain")
+                    body = path.read_bytes()
+                except (OSError, RuntimeError):
+                    return self._send(404, b"not found", "text/plain")
+                ctype = "font/woff2" if font[2] == "woff2" else "text/plain; charset=utf-8"
+                return self._send(200, body, ctype, cache="public, max-age=86400")
             brand = BRAND_ASSET.fullmatch(u.path)
             if u.path == "/favicon.ico" or brand:
                 name = brand[1] if brand else "orch.ico"
@@ -2762,7 +3138,22 @@ def make_handler(state_or_ctx):
                 except (OSError, RuntimeError):
                     return self._send(404, b"not found", "text/plain")
                 return self._send(200, body, f"image/{ext}", cache="public, max-age=3600")
-            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count", "/api/accounts"):
+            if u.path == "/api/install":
+                project = parse_qs(u.query, keep_blank_values=True).get("project", [None])[0]
+                ctx = state.ctx_for(project)
+                if project is not None and ctx is None:
+                    return self._json({"error": "not_found"}, 404)
+                if ctx is not None:
+                    cfg, error = _dashboard_config(ctx)
+                    if error is not None:
+                        return self._json({"error": "bad_config", "detail": error}, 422)
+                    ctx = Ctx(ctx.root)
+                    ctx._cfg = cfg
+                tools = tools_report(ctx)
+                installs = {tool["id"]: tool["install"] for tool in tools if tool["install"] is not None}
+                return self._json({"tools": tools, "installs": installs})
+            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count",
+                              "/api/accounts"):
                 return self._send(404, b"not found", "text/plain")
             q = parse_qs(u.query, keep_blank_values=True)
             ctx = self._ctx(q)
@@ -2856,7 +3247,18 @@ def make_handler(state_or_ctx):
             try:
                 data = self._read_json(required=history_action or u.path == "/api/settings")
             except (ValueError, OverflowError):
+                if u.path == "/api/install":
+                    return self._json({"ok": False, "error": "请求体必须是 JSON 对象"}, 400)
                 return self._json({"error": "请求体必须是 JSON 对象"}, 400)
+            if u.path == "/api/install":
+                kind = data.get("tool")
+                if not isinstance(kind, str) or (kind != "all" and kind not in INSTALLERS):
+                    return self._json({"ok": False, "error": "不认识的安装项"}, 400)
+                spec = INSTALLERS.get(kind)
+                if spec and spec["mode"] == "page":
+                    webbrowser.open(spec["url"])
+                    return self._json({"ok": True, "mode": "page", "url": spec["url"]})
+                return self._json({"ok": True, "mode": "script", "queue": _queue_install(kind)})
             if u.path == "/api/settings":
                 if any(not _valid_setting(key, value) for key, value in data.items()):
                     return self._json({"error": "设置项或取值无效"}, 400)

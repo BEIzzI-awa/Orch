@@ -19,6 +19,7 @@
    列出关键差异和各自的取舍，可以附 Claude 的推荐。然后**停下来，等用户裁定**（不要自己合并）。
 4. 裁定后，Claude 写定设计规范、接口和验收标准（能自动化的先写成会失败的测试），
    照 `tasks/_TEMPLATE.md` 写派活单 `tasks/<名字>.md`，开头写明 `类型：复杂`、`类型：简单` 或 `类型：调研`。
+   写方案、派活单、验收前先读内置 skill `skills/orch-conductor/SKILL.md`（拆单、派活单写法、并行、验收返工、记账）。开了「自动按任务大小选模型」时，派活单还要写 `档位：轻 / 中 / 重` 和一句理由（判定规则见 `orch-conductor/references/tiers.md`）。
 5. `python orch.py dispatch tasks/<名字>.md --bg`，再 `python orch.py wait <id>`。按 `agents.toml` 的 `[settings.lanes]` 分道：
    三种类型都是 Codex 优先；Codex 额度用完（派活前探测到，或运行中报额度错误）时：简单 → 自动交给 DeepSeek；调研 → 自动交给 Gemini 和 DeepSeek 并行（结果在 `research/<单名>-<agent>.md`，回执 `receipts/<单名>.<agent>.json`，由 Claude 对照合并）；复杂 → `dispatch` 退出码 4 / `wait` 显示「交还主控」，**Claude 直接在自己的会话里做**。`wait` 会跟到接手的任务。
    前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。

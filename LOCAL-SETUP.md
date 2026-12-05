@@ -36,6 +36,8 @@ python orch.py --root templates\demo-project dashboard
 
 ## 3. 让成员就位
 
+0.6 起可以直接在界面顶部的「环境自检」里点「安装」，不用自己敲命令。下面这张表是手动安装的方式，界面里装不上时再照着来。
+
 | 成员 | 怎么装 | 怎么登录 |
 | --- | --- | --- |
 | Claude | `npm install -g @anthropic-ai/claude-code` | 运行 `claude`，按提示登录 |

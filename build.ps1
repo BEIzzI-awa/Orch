@@ -49,6 +49,11 @@ function Invoke-SmokeTest([string]$Bundle, [string]$Version) {
         throw "打包产物缺少 $xterm"
     }
     Write-Host '通过  包内包含 xterm.js'
+    $exoFont = Join-Path $Bundle '_internal\assets\fonts\Exo2-Variable.woff2'
+    if (-not (Test-Path -LiteralPath $exoFont -PathType Leaf)) {
+        throw "打包产物缺少 $exoFont"
+    }
+    Write-Host '通过  包内包含 Exo 2 字体'
     foreach ($exe in @($cli, $desktop)) {
         $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
         if ($metadata.ProductName -cne 'Orch' -or $metadata.FileVersion -cne $Version) {

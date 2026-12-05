@@ -67,8 +67,8 @@ class GlassTest(unittest.TestCase):
                           "不要用一刀切的 *{animation:none!important}")
 
     def test_fonts(self):
-        self.assertIn("Bahnschrift", HTML)
-        self.assertIn("Segoe UI Variable", HTML)
+        self.assertIn('font-family:"Exo 2"', HTML)
+        self.assertIn("HarmonyOS Sans SC", HTML)
         self.assertIn("Noto Sans SC", HTML)
         self.assertNotRegex(HTML, r"font-weight\s*:\s*(600|700|800|900|bold)\b", "最粗只用 500")
 

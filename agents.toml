@@ -67,6 +67,11 @@ color = "#C9C3F0"
 cmd = ["codex", "exec", "-m", "gpt-6.2-sol", "-c", "model_provider=\"openai\"",
        "-c", "model_reasoning_effort=\"high\"", "-s", "workspace-write", "--color", "never", "-"]
 quota_probe = "codex"   # 派活前读 ~/.codex/sessions 里最近的额度快照，用完了就直接跳到下一个
+# 开了「自动按任务大小选模型」时，按派活单的档位换推理强度。不写就用内置默认值。
+# [agents.codex.tiers]
+# light    = ["-c", "model_reasoning_effort=\"low\""]
+# standard = ["-c", "model_reasoning_effort=\"medium\""]
+# heavy    = ["-c", "model_reasoning_effort=\"high\""]
 
 [agents.claude-review]
 label = "Claude Review"
@@ -77,6 +82,11 @@ color = "#C9694A"
 cmd = ["claude", "-p", "--model", "claude-opus-5", "--effort", "medium",
        "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands",
        "--no-session-persistence"]
+# 开了「自动按任务大小选模型」时，按派活单的档位换模型和推理强度。不写就用内置默认值。
+# [agents.claude-review.tiers]
+# light    = ["--model", "haiku", "--effort", "low"]
+# standard = ["--model", "sonnet", "--effort", "medium"]
+# heavy    = ["--model", "opus", "--effort", "high"]
 
 # ── API key：只用来在看板的「账号与额度」里查余额 ──
 # orch 不保存 key，只读这里写的环境变量名。不写这一节时默认只有 DeepSeek。

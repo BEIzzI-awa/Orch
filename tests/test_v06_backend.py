@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +55,9 @@ class Base(unittest.TestCase):
         (self.tmp / "agents.toml").write_text(AGENTS_TOML, encoding="utf-8")
         self.ctx = orch.Ctx(self.tmp)
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        env = mock.patch.dict(os.environ, {"ORCH_APP_DIR": str(self.tmp / "app")})
+        env.start()
+        self.addCleanup(env.stop)
 
 
 # ───────────── 设置 ─────────────
@@ -133,6 +138,92 @@ class TestTier(unittest.TestCase):
         out = orch.apply_tier(cmd, [])
         self.assertEqual(out, cmd)
         self.assertIsNot(out, cmd)
+
+
+class TestEscalation(Base):
+    def setUp(self):
+        super().setUp()
+        tiers = {tier: ["-X", f"orch_tier={tier}"] for tier in orch.TIERS}
+        self.ctx.agents()["codex"]["tiers"] = tiers
+        self.ctx.cfg["settings"]["lanes"] = {"simple": ["codex", "deepseek"]}
+        orch.AppState().update_settings({"auto_model": True})
+
+    def dispatch(self, script, tier="轻", *, to="codex"):
+        self.ctx.agents()["codex"]["cmd"] = [sys.executable, "-c", script]
+        task = self.tmp / "job.md"
+        task.write_text(f"# 升档验收\n类型：简单\n档位：{tier}\n", encoding="utf-8")
+        args = SimpleNamespace(task=str(task), to=to, lane=None, fg=True)
+        ids = []
+
+        def launch(ctx, rec, bg):
+            ids.append(rec["id"])
+            return orch.execute(ctx, rec["id"], echo=False)
+
+        with mock.patch.object(orch, "launch", launch), self.assertRaises(SystemExit) as result:
+            orch.cmd_dispatch(self.ctx, args)
+        return result.exception.code, self.ctx.load_run(ids[0])
+
+    def assert_escalated(self, old):
+        new = self.ctx.load_run(old["escalated_to"])
+        self.assertEqual(old["tier"], "light")
+        self.assertEqual(new["tier"], "standard")
+        self.assertEqual(new["tier_from"], "light")
+        self.assertEqual(new["agent"], old["agent"])
+        self.assertEqual(new["task"], old["task"])
+        self.assertNotIn("escalated_to", new)
+        self.assertEqual(len(self.ctx.list_runs()), 2)
+        return new
+
+    def test_failure_escalates_and_wait_follows(self):
+        code, old = self.dispatch("import sys; sys.exit(sys._xoptions['orch_tier'] == 'light')")
+        self.assertEqual(code, 0)
+        self.assertEqual(old["status"], "failed")
+        new = self.assert_escalated(old)
+        self.assertEqual(new["status"], "done")
+        with mock.patch.object(orch, "print_result") as result, self.assertRaises(SystemExit) as waited:
+            orch.cmd_wait(self.ctx, SimpleNamespace(ids=[old["id"]], timeout=5))
+        self.assertEqual(waited.exception.code, 0)
+        self.assertEqual(result.call_args.args[1]["id"], new["id"])
+
+    def test_blocked_receipt_escalates_and_preserves_both_receipts(self):
+        script = (
+            "import json,pathlib,sys; "
+            "p=pathlib.Path('receipts/job.json'); p.parent.mkdir(exist_ok=True); "
+            "p.write_text(json.dumps({'status': 'blocked' if sys._xoptions['orch_tier'] == 'light' else 'done'}))"
+        )
+        code, old = self.dispatch(script)
+        self.assertEqual(code, 0)
+        self.assertEqual(old["receipt_status"], "blocked")
+        new = self.assert_escalated(old)
+        self.assertEqual(new["receipt_status"], "done")
+        self.assertEqual(json.loads((self.tmp / old["receipt"]).read_text())["status"], "blocked")
+
+    def test_second_failure_does_not_escalate_again(self):
+        _, old = self.dispatch("raise SystemExit(1)")
+        self.assertEqual(self.assert_escalated(old)["status"], "failed")
+
+    def test_heavy_does_not_escalate(self):
+        code, run = self.dispatch("raise SystemExit(1)", "重")
+        self.assertEqual(code, 1)
+        self.assertEqual(run["tier"], "heavy")
+        self.assertNotIn("escalated_to", run)
+
+    def test_switch_off_uses_original_command_and_does_not_escalate(self):
+        orch.AppState().update_settings({"auto_model": False})
+        code, run = self.dispatch("import sys; assert 'orch_tier' not in sys._xoptions; raise SystemExit(2)")
+        self.assertEqual(code, 2)
+        self.assertNotIn("tier", run)
+        self.assertNotIn("tier_args", run)
+        self.assertNotIn("escalated_to", run)
+
+    def test_quota_handoff_takes_precedence(self):
+        self.ctx.agents()["deepseek"]["cmd"] = [sys.executable, "-c", "pass"]
+        code, old = self.dispatch("print(\"You've hit your usage limit\"); raise SystemExit(1)", to=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(old["handed_to_agent"], "deepseek")
+        self.assertNotIn("escalated_to", old)
+        self.assertEqual(self.ctx.load_run(old["handed_to"])["agent"], "deepseek")
+        self.assertEqual(len(self.ctx.list_runs()), 2)
 
 
 # ───────────── PATH 刷新与安装表 ─────────────
@@ -226,21 +317,50 @@ class TestInstallHttp(Base):
         popen.assert_not_called()
 
     def test_script_queue_puts_deps_first(self):
-        which = lambda name, *a, **k: None  # noqa: E731  什么都没装
+        installed = set()
+        which = lambda name, *a, **k: f"/fake/{name}" if name in installed else None  # noqa: E731
         started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        worker = orch._install_worker
 
-        def fake_run(kind, *a, **k):
-            started.set()
+        def fake_run(kind):
+            if kind == "node":
+                started.set()
+                release.wait(5)
+                installed.add(kind)
             return 0
+
+        def run_and_signal():
+            try:
+                worker()
+            finally:
+                finished.set()
 
         with mock.patch.object(orch.shutil, "which", which), \
              mock.patch.object(orch, "refresh_path", lambda: None), \
-             mock.patch.object(orch, "_run_installer", fake_run):
+             mock.patch.object(orch, "_probe", return_value=(0, "v1.2.3\n")), \
+             mock.patch.object(orch, "_run_installer", side_effect=fake_run) as install, \
+             mock.patch.object(orch, "_install_worker", run_and_signal), \
+             mock.patch.object(orch, "_installs", {}):
             code, body = self.call("/api/install", {"tool": "claude"})
-            self.assertEqual(code, 200)
-            self.assertEqual(body["mode"], "script")
-            self.assertEqual(body["queue"], ["node", "claude"])
-            started.wait(5)
+            try:
+                self.assertEqual(code, 200)
+                self.assertEqual(body["mode"], "script")
+                self.assertEqual(body["queue"], ["node", "claude"])
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.call("/api/install", {"tool": "claude"}), (200, body))
+                _, running = self.call("/api/install")
+                self.assertEqual(running["installs"]["node"]["state"], "running")
+                self.assertEqual(running["installs"]["claude"]["state"], "queued")
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(5))
+            _, result = self.call("/api/install")
+            self.assertEqual(install.call_args_list, [mock.call("node"), mock.call("claude")])
+            self.assertEqual(result["installs"]["node"]["state"], "done")
+            self.assertEqual(result["installs"]["claude"]["state"], "failed")
+            self.assertEqual(result["installs"]["claude"]["exit_code"], 0)
 
     def test_get_install(self):
         with mock.patch.object(orch, "refresh_path", lambda: None), \
@@ -249,6 +369,28 @@ class TestInstallHttp(Base):
         self.assertEqual(code, 200)
         self.assertIn("tools", body)
         self.assertIn("installs", body)
+
+    def test_serves_font_and_license_with_cache(self):
+        fonts = self.tmp / "assets" / "fonts"
+        fonts.mkdir(parents=True)
+        for filename, content_type in (("Test-Font.woff2", "font/woff2"), ("OFL.txt", "text/plain; charset=utf-8")):
+            with self.subTest(filename=filename):
+                (fonts / filename).write_bytes(b"fixture")
+                with mock.patch.object(orch, "resource_path", side_effect=lambda name: self.tmp / name):
+                    with urllib.request.urlopen(f"{self.base}/assets/fonts/{filename}", timeout=5) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.headers["Content-Type"], content_type)
+                        self.assertEqual(response.headers["Cache-Control"], "public, max-age=86400")
+                        self.assertEqual(response.read(), b"fixture")
+
+    def test_font_route_rejects_parent_path(self):
+        (self.tmp / "assets" / "fonts").mkdir(parents=True)
+        (self.tmp / "assets" / "private.txt").write_text("fixture", encoding="utf-8")
+        with mock.patch.object(orch, "resource_path", side_effect=lambda name: self.tmp / name):
+            for path in ("..", "../private.txt", "%2e%2e/private.txt"):
+                with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(f"{self.base}/assets/fonts/{path}", timeout=5)
+                self.assertEqual(error.exception.code, 404)
 
 
 if __name__ == "__main__":

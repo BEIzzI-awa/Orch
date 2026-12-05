@@ -32,8 +32,11 @@ class CommanderPaneTest(unittest.TestCase):
             self.assertIn(s, HTML, s)
 
     def test_terminal_theme_and_shortcut(self):
-        self.assertIn("#0C0E14", HTML)
-        self.assertIn("#E07A55", HTML)
+        self.assertIn("--reading-bg:#100F24", HTML)
+        self.assertIn("--reading-bg:#16142B", HTML)
+        self.assertIn('background:cssValue("--reading-bg")', HTML)
+        self.assertIn('cursor:"cursor"', HTML)
+        self.assertIn("--term-cursor:var(--char-claude)", HTML)
         self.assertRegex(HTML, r"Backquote|['\"]`['\"]")
 
     def test_still_offline_and_light(self):
