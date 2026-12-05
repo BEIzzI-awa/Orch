@@ -104,6 +104,7 @@ quota_cooldown_minutes = 60   # 非 Codex 的 agent 报额度错误后，多久�
 quota_threshold = 100         # Codex 5 小时 / 每周额度用到这个百分比就先不派给它
 auto_dashboard = true        # 调用 agent 时看板没开就自动在后台拉起来
 skills_index = "{builtin_skills}"   # 随 orch 分发的 skills 索引
+# notify_done = false            # 桌面版在任务完成时不弹通知（失败、方案就位、审查结论的通知不受影响）
 
 # 分道：派活单里写「类型：复杂 / 简单 / 调研」（或 dispatch --lane），按顺序挑第一个已安装且额度够的；
 # 运行中额度用完，orch 会把同一张派活单自动交给下一个。没写类型的走 default 这条道。

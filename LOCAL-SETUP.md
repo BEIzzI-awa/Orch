@@ -135,6 +135,21 @@ setx DEEPSEEK_API_KEY "你的key"
 
 想在本机打包也可以：装 Python 3.13、Inno Setup 6，`pip install pyinstaller pywebview pystray Pillow`，然后运行 `.\build.ps1`。
 
+## 9. 任务完成时的 Windows 通知
+
+桌面版（安装包或便携版里的 `orch-desk.exe`）开着的时候，下面这些事会弹系统通知：
+
+- 派出去的活交回来了：正常交付、只完成一部分、卡住、或者结束了但回执有问题，标题会分别写明。
+- 验收做完了。
+- 原来就有的三类：方案就位等你拍板、分支审查出结论、任务失败或失联。
+
+几点说明：
+
+- Orch 窗口正在最前面的时候不弹，因为你正看着它。
+- 只有桌面版会弹。只用浏览器看板（`python orch.py dashboard`）时没有托盘，也就没有通知。
+- 通知出现在 Windows 的通知中心里。如果一条都没看到，检查「设置 → 系统 → 通知」里有没有关掉 Orch，以及是不是开着专注模式。
+- 不想要「任务完成」这一类，在项目的 `agents.toml` 的 `[settings]` 里写 `notify_done = false`。失败、方案、审查的通知不受影响。
+
 ## 这个分支相对原仓库改了什么
 
 - 根目录的 `agents.toml` 和 `CLAUDE.md` 换成了 `orch init` 生成的干净默认值。
@@ -146,6 +161,7 @@ setx DEEPSEEK_API_KEY "你的key"
 - 看板加了「按任务」视图，`orch run` 加了 `--task`（见 `plans/2026-11-30-task-view-claude.md`）。
 - `CLAUDE.md` 的流程里加了「记忆」一节，让总指挥读写 Nowledge Mem。
 - 看板加了「账号与额度」面板（见 `plans/2026-12-01-accounts-claude.md`）。
+- 桌面版在任务完成时弹系统通知（原来只通知方案、审查和失败）。
 - 加了在 GitHub 上打包 Windows 安装包的工作流；顺带修了 `test_follow` 里一处在 Windows 短路径下误报的断言。
 
 `desktop.py` 没有改动。
