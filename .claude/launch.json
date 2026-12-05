@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "orch-dashboard-dev",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["orch.py", "dashboard", "--port", "8799", "--no-open"],
+      "port": 8799
+    }
+  ]
+}

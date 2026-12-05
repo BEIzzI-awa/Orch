@@ -20,7 +20,7 @@
   --char-claude:#EE845D;--char-gemini:#A78BFA;--char-chatgpt:#D6D1FA;--char-deepseek:#558BFF;
   --agent-default:var(--muted);--role-text-weight:62%;
   --panel:#161630;--overlay:#211F41;--neon:#FF4D7D;--neon-core:#FFF0F5;--on-status:#100F24;
-  --star-ink:var(--accent);--star-trail:var(--accent);--star-gold:var(--bloom-gold);--star-line-alpha:.14;
+  --star-ink:#DCD8F5;--star-cool:var(--accent);--star-trail:var(--accent);--star-gold:var(--bloom-gold);--star-line-alpha:.22;
   --warm-peach:#FFF1E6;--horizon-peach:color-mix(in srgb,var(--warm-peach) 23%,transparent);
   --horizon-gold:color-mix(in srgb,var(--bloom-gold) 18%,transparent);
   --horizon-blush:rgba(242,198,182,.11);--nebula-a:#A78BFA;--nebula-b:#7FE3F0;
@@ -59,7 +59,7 @@
   --panel-work:rgba(249,248,253,.90);--card:#FFFFFF;--card-hover:#F4F1FC;
   --reading-bg:#16142B;--glass-line:rgba(42,37,64,.14);--line-interactive:#797293;
   --text:#231E3A;--muted:#555072;--faint:#6E698B;--accent:#4E3EC8;--accent-text:#FFFFFF;
-  --star-ink:#4A437A;--star-trail:#5B4BDB;--star-gold:#D4943A;--star-line-alpha:.12;
+  --star-ink:#4A437A;--star-cool:#5B4BDB;--star-trail:#5B4BDB;--star-gold:#D4943A;--star-line-alpha:.18;
   --ok:#196848;--warn:#795114;--bad:#A52447;--neon:#D6285A;--on-status:#FFFFFF;
   --panel:#F9F8FD;--overlay:#F7F5FB;--term-cursor:#FFD1B7;
   --horizon-peach:transparent;--horizon-gold:transparent;--horizon-blush:transparent;
@@ -443,12 +443,12 @@ button[hidden]{display:none}
 .glass{background:var(--glass);box-shadow:var(--glass-cut)}
 /* 泳道共享一层模糊，泳道和任务卡本身只绘制底色。 */
 .topbar,.flow-wrap,.lanes,.events-panel,.char-bay{backdrop-filter:var(--glass-blur)}
-.popover,.dialog-card,.palette-card,#history-dialog{
+.popover,.dialog-card,.palette-card,#history-dialog,#settings-dialog,#commander-restart-dialog{
   background:var(--glass-float);border-color:var(--glass-float-line);
   box-shadow:var(--shadow-2);backdrop-filter:var(--glass-float-blur);
 }
 /* 8 个工作层与浮层交替使用模糊预算。 */
-:root:has(.popover:not([hidden]),.dialog-layer:not([hidden]),.state-layer:not([hidden]),.palette-layer:not([hidden]),#history-dialog[open]){
+:root:has(.popover:not([hidden]),.dialog-layer:not([hidden]),.state-layer:not([hidden]),.palette-layer:not([hidden]),#history-dialog[open],#settings-dialog[open],#commander-restart-dialog[open]){
   --glass-blur:none;
 }
 :root[data-glass="lite"]{
@@ -632,7 +632,6 @@ body[data-page-hidden] .char-breath,body[data-page-hidden] .char-blink{animation
   padding:var(--space-6);color:var(--text);border-width:1px;border-style:solid;border-radius:var(--radius-lg);
 }
 #history-dialog::backdrop{background:var(--scrim-color)}
-#history-dialog[open]{animation:history-dialog var(--dur-2) var(--ease-out)}
 @keyframes history-dialog{from{opacity:0;transform:translateY(var(--motion-shift))}}
 #history-title{font-size:16px;font-weight:500;margin:0 0 var(--space-2)}
 #history-feedback{margin:var(--space-2) 0 0;color:var(--bad)}
@@ -840,7 +839,6 @@ body:has(.has-commander) #scrim.open{pointer-events:none}
   color:var(--text);background:var(--overlay);border:1px solid var(--line-2);border-radius:var(--radius-md)
 }
 #settings-dialog::backdrop,#commander-restart-dialog::backdrop{background:var(--scrim-color)}
-#settings-dialog[open],#commander-restart-dialog[open]{animation:history-dialog var(--dur-2) var(--ease-out)}
 #settings-form{display:grid;gap:var(--space-4)}
 .settings-field{display:grid;gap:var(--space-1);min-width:0}
 .settings-check{display:flex;align-items:center;gap:var(--space-2);min-height:32px}
@@ -1033,18 +1031,18 @@ button:not(:disabled):active{transform:scale(.97)}
 .char-bay[data-install-ready] .char-detail::after{content:"▸ 一键安装";position:absolute;inset:0;color:var(--accent);opacity:0;transition:opacity 120ms var(--ease-out)}
 .char-bay[data-install-ready]:is(:hover,:focus-within) .char-detail{color:transparent}
 .char-bay[data-install-ready]:is(:hover,:focus-within) .char-detail::after{opacity:1}
-.neon-tri{width:min(68px,82%);overflow:visible;stroke-linecap:round;stroke-linejoin:round;transition:transform 120ms var(--ease-out)}
-.neon-tube{stroke:var(--neon);stroke-width:3.5;filter:drop-shadow(0 0 6px var(--neon)) drop-shadow(0 0 18px color-mix(in srgb,var(--neon) 45%,transparent))}
+.neon-tri{width:clamp(72px,45%,124px);overflow:visible;stroke-linecap:round;stroke-linejoin:round;transition:transform 120ms var(--ease-out)}
+.neon-tube{stroke:var(--neon);stroke-width:4;transition:stroke 240ms var(--ease-out);filter:drop-shadow(0 0 6px var(--neon)) drop-shadow(0 0 16px color-mix(in srgb,var(--neon) 60%,transparent)) drop-shadow(0 0 32px color-mix(in srgb,var(--neon) 35%,transparent))}
 .neon-core{stroke:var(--neon-core);stroke-width:1.2}
-.neon-bang{fill:var(--neon-core);stroke:var(--neon);stroke-width:1}
-.char-bay[data-state="uninstalled"]:hover .neon-tri{transform:scale(1.06)}
+.neon-bang{fill:var(--neon-core);stroke:var(--neon);stroke-width:1;transition:stroke 240ms var(--ease-out)}
+.char-bay[data-state="uninstalled"]:is(:hover,:focus-within) .neon-tri{transform:scale(1.06)}
 .char-bay[data-state="uninstalled"] .neon-tri{animation:neon-start 600ms var(--ease-out),neon-breathe 3.2s ease-in-out 600ms infinite,neon-flicker 6s linear .6s infinite}
 .char-bay[data-state="installing"] .neon-tri{--neon:var(--accent);stroke-dasharray:8 4;animation:neon-breathe 1.4s ease-in-out infinite}
-.neon-spin{display:none;transform-origin:center}
-.char-bay[data-state="installing"] .neon-spin{display:block;animation:neon-spin 3.2s linear infinite;stroke:var(--accent);stroke-width:.7;stroke-dasharray:34 155}
+.neon-spin{opacity:0;transform-origin:center;transition:opacity 240ms var(--ease-out)}
+.char-bay[data-state="installing"] .neon-spin{opacity:1;animation:neon-spin 3.2s linear infinite;stroke:var(--accent);stroke-width:.7;stroke-dasharray:34 155}
 @keyframes neon-spin{to{transform:rotate(1turn)}}
 @keyframes neon-start{0%,22%,44%,66%{opacity:.2}12%,34%,54%,100%{opacity:1}}
-@keyframes neon-breathe{50%{filter:brightness(.8)}}
+@keyframes neon-breathe{50%{filter:brightness(.9)}}
 @keyframes neon-flicker{0%,98.5%,100%{opacity:1}99%{opacity:.5}}
 .bay-actions{position:relative;z-index:6;display:flex;flex-wrap:wrap;gap:var(--space-1)}
 .bay-actions button{font-size:11px;padding:2px 6px}
@@ -1084,15 +1082,16 @@ body[data-page-hidden] :is(.neon-tri,.neon-spin){animation-play-state:paused}
   transform:scaleX(1);opacity:.55;transition:transform 160ms var(--ease-out),opacity 160ms var(--ease-out)}
 .palette-layer[hidden] .palette-card::before{transform:scaleX(0);opacity:0}
 .palette-layer[hidden] .palette-card{opacity:0;transform:translateY(8px) scale(.96)}
+.palette-layer:not([hidden]),.palette-layer:not([hidden]) .palette-card{transition-timing-function:var(--ease-out)}
 :is(.dialog-layer,.state-layer) .dialog-card,dialog.shatter-dialog{
   position:relative;opacity:1;filter:none;
   transition:opacity 420ms var(--ease-quart),filter 420ms var(--ease-quart);
 }
 dialog.shatter-dialog{position:fixed;animation:none;transition:opacity 260ms var(--ease-in),filter 260ms var(--ease-in),display 260ms allow-discrete,overlay 260ms allow-discrete}
-dialog.shatter-dialog[open]{transition-duration:420ms}
+dialog.shatter-dialog[open]{transition-duration:420ms;transition-timing-function:var(--ease-quart)}
 dialog.shatter-dialog::backdrop{background:var(--scrim-color);opacity:0;transition:opacity 260ms var(--ease-in),display 260ms allow-discrete,overlay 260ms allow-discrete}
 dialog.shatter-dialog[open]::backdrop{opacity:1;transition-duration:220ms}
-dialog.shatter-dialog:not([open]),:is(.dialog-layer,.state-layer)[hidden] .dialog-card{opacity:0;filter:blur(8px);transition-duration:260ms}
+dialog.shatter-dialog:not([open]),:is(.dialog-layer,.state-layer)[hidden] .dialog-card{opacity:0;filter:blur(8px);transition-duration:260ms;transition-timing-function:var(--ease-in)}
 .dialog-shards{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:2}
 .dialog-shards i{position:absolute;inset:0;background:linear-gradient(145deg,var(--accent-weak),var(--glass-line),var(--accent-weak));
   opacity:0;transform:none;transition:transform 420ms var(--ease-quart),opacity 420ms var(--ease-quart)}
@@ -1140,7 +1139,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
 }
 @media(prefers-reduced-motion:reduce){
   button:not(:disabled):active,.card:active,.ev:active,.flow-fold.collapsed,.expander[data-collapsed],
-  .char-bay[data-state="uninstalled"]:hover .neon-tri,.palette-layer[hidden] .palette-card{transform:none}
+  .char-bay[data-state="uninstalled"]:is(:hover,:focus-within) .neon-tri,.palette-layer[hidden] .palette-card{transform:none}
   .drawer,.drawer.open,.palette-card,.popover,.follow-toast,.toast,#more-menu,.popover.show,.follow-toast.show,.toast.show,#more-menu.show{
     transition-property:opacity,visibility;transition-duration:120ms,0s
   }
@@ -1167,6 +1166,42 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
     :is(.dialog-layer,.state-layer):not([hidden]) .dialog-card,dialog.shatter-dialog[open]{filter:none}
   }
 }
+
+/* ── 0.6 返工：让星空透出来 ──
+   氛围层（顶栏、播报条、驾驶舱、协作流转）透明度 .4~.55，靠背景模糊保证上面的字可读；
+   工作层（每条泳道、事件流、任务视图）.70~.74 + 模糊，正文对比仍 ≥ 7:1。外层容器本身不铺底色，缝隙里能看到天空。 */
+:root{
+  --glass-bg:linear-gradient(150deg,rgba(30,32,66,.44),rgba(18,17,42,.56));
+  --panel-work:rgba(18,18,40,.70);
+  --panel-atmos:rgba(20,19,46,.46);
+  --work-blur:blur(18px) saturate(140%);
+}
+:root[data-theme="lumen"]{
+  --glass-bg:linear-gradient(150deg,rgba(255,255,255,.46),rgba(247,245,251,.58));
+  --panel-work:rgba(249,248,253,.74);
+  --panel-atmos:rgba(250,248,255,.50);
+}
+.stage{gap:18px;padding:18px 20px}
+.rail,.console{gap:18px}
+.lanes{gap:16px}
+.lanes{background:transparent}
+.lane.glass,.threads,.events-panel{background-color:var(--panel-work);backdrop-filter:var(--work-blur)}
+.lane.glass{background-image:none}
+.broadcast{background:var(--panel-atmos);backdrop-filter:var(--glass-blur)}
+.topbar{background:var(--panel-atmos)}
+.flow-wrap{--corner-surface:linear-gradient(color-mix(in srgb,var(--panel-atmos) 60%,transparent),color-mix(in srgb,var(--panel-atmos) 60%,transparent))}
+/* 未安装驾驶舱：文案紧贴三角形下方，名牌只留角色名和职位 */
+.bay-install{grid-template-columns:100%;gap:12px;padding:12px;text-align:center}
+.bay-install-title{font-size:13px;font-weight:500;color:#FFE4EC;text-shadow:0 0 12px color-mix(in srgb,var(--neon) 55%,transparent);text-autospace:no-autospace}
+.bay-install-hint{margin-top:-6px;font-size:11px;letter-spacing:.04em;color:var(--muted);position:relative;min-height:1.5em}
+:root[data-theme="lumen"] .bay-install-title{color:#3A1626;text-shadow:none}
+.char-bay[data-install-ready] .bay-install-hint{color:var(--accent);transition:color 120ms var(--ease-out)}
+.char-bay[data-install-ready]:is(:hover,:focus-within) .bay-install-hint{color:transparent}
+.char-bay[data-install-ready] .bay-install-hint::after{content:"▸ 一键安装";position:absolute;inset:0;color:var(--accent);opacity:0;transition:opacity 120ms var(--ease-out)}
+.char-bay[data-install-ready]:is(:hover,:focus-within) .bay-install-hint::after{opacity:1}
+.char-bay[data-install] :is(.char-state,.char-detail,.char-task){display:none}
+/* 弹窗不透明，后面的字不会透出来 */
+.dialog-card,.palette-card,#history-dialog,#settings-dialog,#commander-restart-dialog{background:var(--overlay)}
 </style>
 </head>
 <body>
@@ -1234,7 +1269,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
   <div class="character-deck" id="character-deck">
     <aside class="rail" id="rail-left" aria-label="左侧角色">
       <div class="char-bay glass char-claude" data-char="claude" data-state="idle">
-        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg></span>
+        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg><span class="bay-install-title"></span><span class="bay-install-hint"></span></span>
         <span class="char-art">
           <span class="char-pose"><span class="char-parallax"><span class="char-breath"><span class="char-blink">
             <span class="char-still is-current"><span class="char-fallback" aria-hidden="true"></span><img alt="" hidden><span class="char-glint" aria-hidden="true"></span></span>
@@ -1253,7 +1288,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
         <button class="bay-trigger" type="button" aria-label="查看角色"></button>
       </div>
       <div class="char-bay glass char-gemini" data-char="gemini" data-state="idle">
-        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg></span>
+        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg><span class="bay-install-title"></span><span class="bay-install-hint"></span></span>
         <span class="char-art">
           <span class="char-pose"><span class="char-parallax"><span class="char-breath"><span class="char-blink">
             <span class="char-still is-current"><span class="char-fallback" aria-hidden="true"></span><img alt="" hidden><span class="char-glint" aria-hidden="true"></span></span>
@@ -1274,7 +1309,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
     </aside>
     <aside class="rail" id="rail-right" aria-label="右侧角色">
       <div class="char-bay glass char-chatgpt" data-char="chatgpt" data-state="idle">
-        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg></span>
+        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg><span class="bay-install-title"></span><span class="bay-install-hint"></span></span>
         <span class="char-art">
           <span class="char-pose"><span class="char-parallax"><span class="char-breath"><span class="char-blink">
             <span class="char-still is-current"><span class="char-fallback" aria-hidden="true"></span><img alt="" hidden><span class="char-glint" aria-hidden="true"></span></span>
@@ -1293,7 +1328,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
         <button class="bay-trigger" type="button" aria-label="查看角色"></button>
       </div>
       <div class="char-bay glass char-deepseek" data-char="deepseek" data-state="idle">
-        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg></span>
+        <span class="bay-install" aria-hidden="true"><svg class="neon-tri" viewBox="0 0 76 76" fill="none"><path class="neon-tube" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-core" d="M35 10Q38 5 41 10L68 57Q71 62 65 62H11Q5 62 8 57Z"/><path class="neon-bang" d="M34 25H42L40 43H36ZM38 47L42 51L38 55L34 51Z"/><circle class="neon-spin" cx="38" cy="38" r="36"/></svg><span class="bay-install-title"></span><span class="bay-install-hint"></span></span>
         <span class="char-art">
           <span class="char-pose"><span class="char-parallax"><span class="char-breath"><span class="char-blink">
             <span class="char-still is-current"><span class="char-fallback" aria-hidden="true"></span><img alt="" hidden><span class="char-glint" aria-hidden="true"></span></span>
@@ -1609,9 +1644,9 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
     <div class="settings-field">
       <button id="tier-guide-toggle" type="button" aria-expanded="false" aria-controls="tier-guide">当前档位映射（可在 agents.toml 自定义）</button>
       <div class="expander" id="tier-guide" data-collapsed inert><div><dl class="tier-guide">
-        <div><dt>轻量（<code>small</code>）</dt><dd>改文案、小修补、简单脚本 → 低消耗快速模型 · 低推理强度</dd></div>
-        <div><dt>标准（<code>medium</code>）</dt><dd>常规功能开发、单模块重构、补测试 → 均衡模型 · 中推理强度</dd></div>
-        <div><dt>重载（<code>large</code>）</dt><dd>架构设计、复杂逻辑、跨模块排障 → 旗舰模型 · 高推理强度</dd></div>
+        <div><dt>轻量（<code>light</code>）</dt><dd>改文案、小修补、简单脚本 → 低消耗快速模型 · 低推理强度</dd></div>
+        <div><dt>标准（<code>standard</code>）</dt><dd>常规功能开发、单模块重构、补测试 → 均衡模型 · 中推理强度</dd></div>
+        <div><dt>重载（<code>heavy</code>）</dt><dd>架构设计、复杂逻辑、跨模块排障 → 旗舰模型 · 高推理强度</dd></div>
       </dl></div></div>
     </div>
     <p id="settings-error" role="status" hidden></p>
@@ -4544,7 +4579,8 @@ function renderInstallCenter() {
         const action = busy ? "安装中…" : login ? "去登录" : tool.ok ? "已就绪"
           : tool.mode === "page" ? "打开下载页" : status?.state === "failed" ? "重试安装" : "安装";
         const disabled = busy || (!login && (tool.ok || !tool.can_install));
-        const phase = INSTALL_PHASE[status?.stage] || (busy ? INSTALL_PHASE["准备环境"] : status?.stage);
+        const done = !busy && status?.state === "done";
+        const phase = done ? "安装完成" : INSTALL_PHASE[status?.stage] || (busy ? INSTALL_PHASE["准备环境"] : status?.stage);
         const log = Array.isArray(status?.log_tail) ? stripAnsi(status.log_tail.slice(-3).join("\n")) : "";
         const failure = status?.state === "failed" ? installError(log) || INSTALL_FAILED : "";
         const needsNode = !tool.ok && !busy && tool.depends_on?.includes("node") && missing.some(item => item.id === "node");
@@ -4806,6 +4842,11 @@ function paintBayInstallCopy(bay) {
     : failed ? "" : page ? INSTALL_PAGE : canInstall ? "点击自动安装" : "请在环境自检中查看";
   if (bay.status.textContent !== status) bay.status.textContent = status;
   if (bay.detail.textContent !== detail) setCharacterText(bay.detail, detail);
+  // 三角形正下方的大字（名牌里的状态行在安装态下隐藏）
+  const title = bay.el.querySelector(".bay-install-title"), hint = bay.el.querySelector(".bay-install-hint");
+  if (title.textContent !== status) title.textContent = status;
+  const hintText = failed ? INSTALL_FAILED : detail;
+  if (hint.textContent !== hintText) hint.textContent = hintText;
   const task = failed ? INSTALL_FAILED : "";
   if (bay.task.textContent !== task) setCharacterText(bay.task, task);
   bay.indicator.textContent = busy ? "◌" : "!";
@@ -4820,7 +4861,8 @@ function paintBayInstallCopy(bay) {
 }
 
 function updateBayInstall(bay, projectChanged) {
-  const names = [bay.view.agent, ...CHARACTERS[bay.key].agents].filter(Boolean);
+  // 先看驾驶舱自己的成员；正在展示的那条记录可能属于别人（例如 Claude 席位上显示 Gemini 的验收）
+  const names = [...CHARACTERS[bay.key].agents, bay.view.agent].filter(Boolean);
   const agent = names.map(name => doctorAgents.find(item => item.name === name)).find(Boolean);
   const tool = installTools.find(item => item.id === agent?.install_kind);
   const status = tool && installStatus(tool), previous = bay.installState;
@@ -4844,6 +4886,7 @@ function updateBayInstall(bay, projectChanged) {
     return true;
   }
   bay.actions.hidden = true;
+  bay.el.removeAttribute("data-install-ready");
   bay.trigger.disabled = false;
   bay.trigger.setAttribute("aria-label", bay.name + "，查看角色任务");
   if (previous && agent?.ok && !projectChanged) {
@@ -5053,15 +5096,19 @@ function bindCharacters() {
 const starfield = (() => {
   const canvas = $("starfield"), ctx = canvas.getContext("2d");
   const atlas = document.createElement("canvas"), ink = atlas.getContext("2d");
+  // 远景尘星 / 驾驶舱星座 / 全天星座 / 近景星标 / 主星。数量以 1920×1080 为下限，更大的屏幕才按面积放大。
+  const MID = ["{}","<>","[]","=>","::","0x","//","λ","Σ","∂","!=","&&"];
   const layers = [
-    {count:70, size:[9], glyphs:["0","1",".",":","·","+","-"], speed:2, alpha:[.14,.30]},
-    {count:40, size:[11,12,13], glyphs:["{}","<>","[]","=>","::","0x","//","λ","Σ","∂","!=","&&"], speed:4, alpha:[.18,.32]},
-    {count:8, size:[14], glyphs:["0x06","[OK]","<*>","::01","0xA4","{…}"], speed:6, alpha:[.10,.18]}
+    {count:110, size:[9], glyphs:["0","1",".",":","·","+","-"], speed:2, alpha:[.22,.40]},
+    {count:40, size:[11,12,13], glyphs:MID, speed:4, alpha:[.45,.80], cluster:true},
+    {count:70, size:[11,12,13], glyphs:MID, speed:3, alpha:[.40,.72], free:true},
+    {count:10, size:[14], glyphs:["0x06","[OK]","<*>","::01","0xA4","{…}"], speed:6, alpha:[.55,.90], glow:true},
+    {count:8, size:[16], glyphs:["◈","*","+"], speed:2.5, alpha:[.75,1], glow:true, primary:true}
   ];
   const hex = [..."0123456789ABCDEF"], cellWidth = 56, cellHeight = 24, columns = 24;
   const glyphs = new Map(), pointer = {x:-1000,y:-1000};
   const clusters = bays.map(bay => ({bay, x:0, y:0, tint:0, from:0, target:0, changed:0, stars:[]}));
-  let stars = [], links = [], effects = [], mode = "dynamic", throttled = 0, slow = 0;
+  let stars = [], links = [], freeLinks = [], effects = [], mode = "dynamic", throttled = 0, slow = 0;
   let width = 0, height = 0, pixelRatio = 1, frame = 0, lastTick = 0, drawnAt = 0, activeAt = 0;
   let nextSymbolAt = 0, palette = {}, paletteDirty = true, geometryDirty = true, suspended = false;
   const visible = () => !document.hidden && !suspended && !commanderWindow && innerWidth > 0 && innerHeight > 0;
@@ -5077,7 +5124,8 @@ const starfield = (() => {
       base:color("--star-ink", css), trail:color("--star-trail", css), gold:color("--star-gold", css),
       lineAlpha:Number(color("--star-line-alpha", css))
     };
-    const inks = [["base",palette.base],["gold",palette.gold]];
+    palette.cool = color("--star-cool", css);
+    const inks = [["base",palette.base],["gold",palette.gold],["cool",palette.cool]];
     for (const cluster of clusters) {
       cluster.color = color("--char-" + cluster.bay.key, css);
       inks.push([cluster.bay.key,cluster.color]);
@@ -5086,7 +5134,7 @@ const starfield = (() => {
     const entries = [];
     for (const layer of layers) {
       for (const size of layer.size) for (const glyph of layer.glyphs) {
-        for (const [name, value] of inks) entries.push({size,glyph,name,value});
+        for (const [name, value] of inks) entries.push({size,glyph,name,value,glow:!!layer.glow});
       }
     }
     for (const glyph of hex) entries.push({size:13,glyph,name:"trail",value:palette.trail});
@@ -5095,28 +5143,34 @@ const starfield = (() => {
     ink.setTransform(pixelRatio,0,0,pixelRatio,0,0);
     ink.textAlign = "center";
     ink.textBaseline = "middle";
-    entries.forEach(({size,glyph,name,value}, index) => {
+    entries.forEach(({size,glyph,name,value,glow}, index) => {
       const x = index % columns * cellWidth, y = Math.floor(index / columns) * cellHeight;
       ink.font = size + 'px "Exo 2","Cascadia Code",monospace';
       ink.fillStyle = value;
+      // 光晕只在建图集时画一次，每帧仍然只是 drawImage
+      ink.shadowColor = glow ? value : "transparent";
+      ink.shadowBlur = glow ? 8 : 0;
       ink.fillText(glyph, x + cellWidth/2, y + cellHeight/2);
+      if (glow) ink.fillText(glyph, x + cellWidth/2, y + cellHeight/2);
       glyphs.set(size + ":" + name + ":" + glyph, [x * pixelRatio, y * pixelRatio]);
     });
   }
   function seedStars() {
-    const scale = clamp(width * height / (1920 * 1080), .19, 1.9);
+    const scale = clamp(width * height / (1920 * 1080), 1, 1.9);
     const quality = throttled ? .5 : 1;
     for (const cluster of clusters) cluster.stars = [];
     stars = layers.flatMap((layer, depth) => Array.from({length:Math.round(layer.count * scale * quality)}, (_, index) => {
-      const cluster = depth === 1 ? clusters[index % clusters.length] : null;
+      const cluster = layer.cluster ? clusters[index % clusters.length] : null;
       const angle = random(0, Math.PI * 2), radius = Math.sqrt(Math.random());
       const star = {
         layer, cluster, glyph:pick(layer.glyphs), size:pick(layer.size),
         x:cluster ? Math.cos(angle) * radius * Math.min(196, width * .19) : random(0,width),
         y:cluster ? Math.sin(angle) * radius * Math.min(132, height * .19) : random(0,height),
-        px:0, py:0, vx:random(layer.speed,layer.speed + 2), vy:random(.42,.68),
+        // 全天星座的星同速漂移，连线才不会被拉散
+        px:0, py:0, vx:layer.free ? layer.speed : random(layer.speed,layer.speed + 2), vy:layer.free ? .55 : random(.42,.68),
         phase:random(0,Math.PI * 2), period:random(3000,9000),
-        gold:depth === 2 && index % 4 === 0
+        ink:layer.primary ? (index % 2 ? "gold" : "cool") : layer.glow ? (index % 3 ? "base" : "gold")
+          : layer.free && index % 5 === 0 ? "cool" : "base"
       };
       if (cluster) cluster.stars.push(star);
       return star;
@@ -5125,6 +5179,11 @@ const starfield = (() => {
       cluster.stars.slice(index + 1).filter(other => Math.hypot(star.x-other.x,star.y-other.y) < 94)
         .sort((a,b) => Math.hypot(star.x-a.x,star.y-a.y) - Math.hypot(star.x-b.x,star.y-b.y))
         .slice(0,2).map(other => [cluster,star,other])));
+    const free = stars.filter(star => star.layer.free);
+    freeLinks = free.flatMap((star,index) => free.slice(index + 1)
+      .filter(other => Math.hypot(star.x-other.x,star.y-other.y) < 150)
+      .sort((a,b) => Math.hypot(star.x-a.x,star.y-a.y) - Math.hypot(star.x-b.x,star.y-b.y))
+      .slice(0,2).map(other => [star,other]));
   }
   function placeClusters() {
     clusters.forEach((cluster, index) => {
@@ -5142,6 +5201,23 @@ const starfield = (() => {
     ctx.globalAlpha = alpha;
     ctx.drawImage(atlas, slot[0],slot[1],cellWidth*pixelRatio,cellHeight*pixelRatio,
       x - cellWidth/2,y - cellHeight/2,cellWidth,cellHeight);
+  }
+  // 主星：一圈柔光 + 十字星芒。只有 8 颗，直接画。
+  function sparkle(star, alpha) {
+    const color = star.ink === "gold" ? palette.gold : palette.cool, r = 22 + 6 * alpha;
+    const glow = ctx.createRadialGradient(star.drawX,star.drawY,0,star.drawX,star.drawY,r);
+    glow.addColorStop(0,color);
+    // 用同色的 0 透明度收尾；写 transparent 会在亮色底上渐变出一圈灰
+    glow.addColorStop(1,/^#[0-9a-f]{6}$/i.test(color) ? color + "00" : "rgba(255,255,255,0)");
+    ctx.globalAlpha = .28 * alpha;
+    ctx.fillStyle = glow;
+    ctx.fillRect(star.drawX - r,star.drawY - r,r * 2,r * 2);
+    ctx.globalAlpha = .55 * alpha;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(star.drawX - r * .9,star.drawY); ctx.lineTo(star.drawX + r * .9,star.drawY);
+    ctx.moveTo(star.drawX,star.drawY - r * .9); ctx.lineTo(star.drawX,star.drawY + r * .9);
+    ctx.stroke();
   }
   function paint(now, dt) {
     if (geometryDirty) placeClusters();
@@ -5173,6 +5249,16 @@ const starfield = (() => {
       star.drawX = x + star.px;
       star.drawY = y + star.py;
     }
+    ctx.strokeStyle = palette.base;
+    for (const [a,b] of freeLinks) {
+      const gap = Math.hypot(a.drawX-b.drawX,a.drawY-b.drawY);
+      if (gap > 170) continue;              // 跨过屏幕边缘回绕的不连
+      ctx.beginPath();
+      ctx.moveTo(a.drawX,a.drawY);
+      ctx.lineTo(b.drawX,b.drawY);
+      ctx.globalAlpha = palette.lineAlpha * (1 - gap / 200);
+      ctx.stroke();
+    }
     for (const [cluster,a,b] of links) {
       if (Math.hypot(a.drawX-b.drawX,a.drawY-b.drawY) > 114) continue;
       ctx.beginPath();
@@ -5190,9 +5276,9 @@ const starfield = (() => {
     for (const star of stars) {
       const twinkle = (1 + Math.sin(now * Math.PI * 2 / star.period + star.phase)) / 2;
       const [low, high] = star.layer.alpha, tint = star.cluster?.tint || 0;
-      let alpha = low + (high - low) * twinkle;
-      if (star.cluster) alpha = palette.lineAlpha * (.82 + .3 * twinkle);
-      sprite(star.size,star.gold ? "gold" : "base",star.glyph,star.drawX,star.drawY,alpha * (1 - tint));
+      const alpha = low + (high - low) * twinkle;
+      if (star.layer.primary) sparkle(star, alpha);
+      sprite(star.size,star.ink,star.glyph,star.drawX,star.drawY,alpha * (1 - tint));
       if (tint > 0) sprite(star.size,star.cluster.bay.key,star.glyph,star.drawX,star.drawY,.34 * tint * (.82 + .3 * twinkle));
     }
     effects = effects.filter(effect => now - effect.start < effect.duration);
