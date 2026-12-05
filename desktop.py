@@ -839,6 +839,11 @@ class Shell:
         self.window.events.resized += self._on_geometry_event
         self.window.events.maximized += self._on_geometry_event
         self.window.events.restored += self._on_geometry_event
+        # 老版本 pywebview 没有 minimized 事件；没有就只靠页面自己的可见性判断。
+        minimized = getattr(self.window.events, "minimized", None)
+        if minimized is not None:
+            minimized += lambda *args: self._notify_window_hidden(True)
+        self.window.events.restored += lambda *args: self._notify_window_hidden(False)
 
         self._start_tray()
         try:
@@ -948,6 +953,27 @@ class Shell:
     def show_window(self):
         self._show_window(self.window, self.hwnd)
         self._sync_title()
+        self._notify_window_hidden(False)
+
+    def _notify_window_hidden(self, hidden: bool):
+        """告诉页面主窗口看不见了（或回来了），页面据此释放或重建星图画布。
+
+        不指望 WebView2 自己的可见性事件一定会到。放在线程里跑，不挡住关窗和托盘的操作；
+        页面还没加载好或调用失败都不要紧，页面收到真实输入时会自己恢复。
+        """
+        window = self.window
+        if window is None:
+            return
+        script = ("window.orchDesk && window.orchDesk.windowHidden && "
+                  f"window.orchDesk.windowHidden({'true' if hidden else 'false'})")
+
+        def run():
+            try:
+                window.evaluate_js(script)
+            except Exception:
+                pass
+
+        threading.Thread(target=run, daemon=True, name="orch-window-visibility").start()
 
     def _show_window(self, window, hwnd=None):
         if window is None:
@@ -1019,6 +1045,8 @@ class Shell:
                 self.window.hide()
             except Exception as exc:
                 _log(f"隐藏窗口失败：{exc}")
+            else:
+                self._notify_window_hidden(True)
 
     def open_in_browser(self):
         try:
