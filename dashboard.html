@@ -958,7 +958,7 @@ body.commander-window{height:100%;overflow:hidden}
 }
 button,select,input[type="checkbox"],input[type="radio"]{accent-color:var(--accent)}
 button{border-color:var(--line-interactive)}
-button:not(:disabled){transition:transform 100ms var(--ease-in),filter 100ms var(--ease-in),opacity 100ms var(--ease-in)}
+button:not(:disabled){transition:transform 100ms var(--ease-in),filter 100ms var(--ease-in),opacity 100ms var(--ease-in),border-color 120ms var(--ease-out),background-color 120ms var(--ease-out)}
 button:not(:disabled):hover{filter:brightness(var(--button-hover-light,1.09));transition-duration:120ms;transition-timing-function:var(--ease-out)}
 [data-theme="lumen"]{--button-hover-light:.96}
 button:not(:disabled):active{transform:scale(.97)}
@@ -1063,8 +1063,8 @@ body[data-page-hidden] :is(.neon-tri,.neon-spin){animation-play-state:paused}
 .toast:not(.show) button,.follow-toast:not(.show) button{visibility:hidden}
 #undo-toast{transition:opacity 130ms var(--ease-in),transform 130ms var(--ease-in),display 130ms allow-discrete}
 #undo-toast.show{transition-duration:180ms;transition-timing-function:var(--ease-out)}
-@starting-style{#undo-toast.show{opacity:0}}
-.palette-layer,.dialog-layer,.state-layer,.doctor-bar,.character-deck,.flow-fold{
+@starting-style{#undo-toast.show{opacity:0;transform:translate(-50%,4px)}}
+.palette-layer,.dialog-layer,.state-layer,.doctor-bar,.character-deck,.flow-fold,.welcome{
   transition-behavior:allow-discrete;
 }
 .palette-layer,.dialog-layer,.state-layer,.doctor-bar{
@@ -1075,6 +1075,9 @@ body[data-page-hidden] :is(.neon-tri,.neon-spin){animation-play-state:paused}
 :is(.dialog-layer,.state-layer,.palette-layer,.doctor-bar)[hidden]{opacity:0;pointer-events:none}
 .dialog-layer,.state-layer{transition:opacity var(--modal-out) var(--ease-in),display var(--modal-out) allow-discrete}
 .dialog-layer:not([hidden]),.state-layer:not([hidden]){transition-duration:220ms}
+.welcome{opacity:1;transition:opacity 160ms var(--ease-in),display 160ms allow-discrete}
+.welcome[hidden]{opacity:0;pointer-events:none}
+.welcome:not([hidden]){transition-duration:220ms;transition-timing-function:var(--ease-out)}
 .doctor-bar:not([hidden]){transition-duration:240ms}
 .doctor-bar[hidden]{transition-duration:180ms}
 .palette-card{position:relative;transition:opacity 160ms var(--ease-in),transform 160ms var(--ease-in)}
@@ -1104,7 +1107,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
   opacity:1;transform:translate(var(--dx),var(--dy));transition-duration:260ms;transition-timing-function:var(--ease-in)
 }
 @starting-style{
-  .dialog-layer:not([hidden]),.state-layer:not([hidden]),.palette-layer:not([hidden]),.doctor-bar:not([hidden]){opacity:0}
+  .dialog-layer:not([hidden]),.state-layer:not([hidden]),.palette-layer:not([hidden]),.doctor-bar:not([hidden]),.welcome:not([hidden]){opacity:0}
   .palette-layer:not([hidden]) .palette-card{opacity:0;transform:translateY(8px) scale(.96)}
   .palette-layer:not([hidden]) .palette-card::before{opacity:0;transform:scaleX(0)}
   :is(.dialog-layer,.state-layer):not([hidden]) .dialog-card,dialog.shatter-dialog[open]{opacity:0;filter:blur(8px)}
@@ -1124,7 +1127,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
 .bc-line{position:relative;display:grid;min-width:0;overflow:hidden}
 .bc-line > span{grid-area:1 / 1}
 .bc-old{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.tab-out-copy{position:fixed!important;z-index:23;margin:0!important;pointer-events:none;overflow:hidden}
+.tab-out-copy{position:fixed!important;z-index:20;margin:0!important;pointer-events:none;overflow:hidden}
 .th-cap .tier-badge{margin-inline-start:var(--space-1);padding-inline:var(--space-1)}
 @media(max-width:720px){
   .topbar{grid-template-columns:auto minmax(0,1fr) auto auto auto auto auto}
@@ -1140,10 +1143,11 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
 @media(prefers-reduced-motion:reduce){
   button:not(:disabled):active,.card:active,.ev:active,.flow-fold.collapsed,.expander[data-collapsed],
   .char-bay[data-state="uninstalled"]:is(:hover,:focus-within) .neon-tri,.palette-layer[hidden] .palette-card{transform:none}
-  .drawer,.drawer.open,.palette-card,.popover,.follow-toast,.toast,#more-menu,.popover.show,.follow-toast.show,.toast.show,#more-menu.show{
+  .palette-card,.popover,.follow-toast,.toast,#more-menu,.popover.show,.follow-toast.show,.toast.show,#more-menu.show{
     transition-property:opacity,visibility;transition-duration:120ms,0s
   }
-  .drawer,.drawer.open{transform:none;transition-duration:150ms,0s}
+  .drawer{transform:none;transition:opacity 150ms var(--ease-out),visibility 0s linear 150ms}
+  .drawer.open{transform:none;transition:opacity 150ms var(--ease-out),visibility 0s}
   .drawer.open #d-body{animation-duration:150ms;animation-delay:0s}
   .flow-fold,.flow-fold.collapsed,.expander,.expander[data-collapsed]{transition:opacity 120ms}
   .flow-fold.collapsed,.expander[data-collapsed]{visibility:hidden;transition:opacity 120ms,visibility 0s 120ms}
@@ -1152,6 +1156,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
   #undo-toast,#undo-toast.show{transform:translateX(-50%);transition:opacity 120ms,display 120ms allow-discrete}
   .palette-card::before{display:none}
   :is(.dialog-layer,.state-layer,.palette-layer,.doctor-bar)[hidden],:is(.dialog-layer,.state-layer,.palette-layer,.doctor-bar):not([hidden]),
+  .welcome,.welcome:not([hidden]),
   dialog.shatter-dialog,dialog.shatter-dialog[open],dialog.shatter-dialog::backdrop,dialog.shatter-dialog[open]::backdrop{transition-duration:120ms}
   :is(.dialog-layer,.state-layer)[hidden] .dialog-card,:is(.dialog-layer,.state-layer):not([hidden]) .dialog-card,
   dialog.shatter-dialog:not([open]),dialog.shatter-dialog[open]{filter:none;transition-duration:120ms}
@@ -1639,7 +1644,7 @@ dialog.shatter-dialog:not([open]) .dialog-shards i,:is(.dialog-layer,.state-laye
     <div class="settings-field">
       <label class="settings-check"><input class="settings-switch" type="checkbox" role="switch" name="auto_model" aria-describedby="auto-model-help auto-model-off">自动按任务大小选模型</label>
       <p id="auto-model-help">开启后，Claude 写派活单时会标注任务档位（轻 / 中 / 重），orch 按档位自动为各 AI 切换刚好够用的模型与推理强度，节省 token 和账号额度。</p>
-      <p id="auto-model-off">已关闭 · 始终使用 agents.toml 里各角色默认配置的模型。</p>
+      <div class="expander" id="auto-model-off" data-collapsed inert><div><p>已关闭 · 始终使用 agents.toml 里各角色默认配置的模型。</p></div></div>
     </div>
     <div class="settings-field">
       <button id="tier-guide-toggle" type="button" aria-expanded="false" aria-controls="tier-guide">当前档位映射（可在 agents.toml 自定义）</button>
@@ -1733,6 +1738,11 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
 /* ── 可中断的工作层过渡 ─────────────────────── */
 const uiAnimations = new WeakMap();
+const tabOutCopies = new Set();
+function clearTabOutCopies() {
+  for (const copy of tabOutCopies) copy.remove();
+  tabOutCopies.clear();
+}
 function animateUI(el, frames, duration, curve, reducedDuration = 120, delay = 0) {
   uiAnimations.get(el)?.cancel();
   const animation = el.animate(reduced ? frames.map(({opacity}) => ({opacity})) : frames, {
@@ -1746,6 +1756,7 @@ const tabIn = el => animateUI(el, [{opacity:0,transform:"translateY(6px)"},{opac
 function tabOut(el, next, duration = 140, offset = "translateY(6px)") {
   const rect = el.getBoundingClientRect();
   if (!rect.width || !rect.height || document.hidden) return;
+  clearTabOutCopies();
   const copy = el.cloneNode(true), css = getComputedStyle(el);
   copy.removeAttribute("id");
   copy.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
@@ -1757,10 +1768,19 @@ function tabOut(el, next, duration = 140, offset = "translateY(6px)") {
     background:css.background,color:css.color,font:css.font,padding:css.padding,whiteSpace:css.whiteSpace
   });
   (next || document.body).append(copy);
+  tabOutCopies.add(copy);
   copy.scrollTop = el.scrollTop;
   copy.scrollLeft = el.scrollLeft;
   animateUI(copy, [{opacity:1,transform:"none"},{opacity:0,transform:offset}],
-    duration, "--ease-in").finished.then(() => copy.remove(), () => copy.remove());
+    duration, "--ease-in").finished.then(() => { copy.remove(); tabOutCopies.delete(copy); }, () => { copy.remove(); tabOutCopies.delete(copy); });
+}
+function bindActivate(el, fn) {
+  el.onclick = fn;
+  el.onkeydown = ev => {
+    if (ev.key !== "Enter" && ev.key !== " " && ev.key !== "Spacebar") return;
+    ev.preventDefault();
+    fn();
+  };
 }
 function moveSegment(container, play = true) {
   const chosen = container.querySelector("button.on");
@@ -1942,7 +1962,7 @@ function toggleTheme(event) {
   setTheme(next, origin);
   saveCommanderSettings({theme:next}).catch(() => {
     if (themeChoice === next) setTheme(commander.settings.theme, origin);
-    showToast("保存设置失败，请重试。");
+    showToast("保存设置失败，请重试");
   });
 }
 async function readCommanderSettings() {
@@ -1981,7 +2001,8 @@ async function openSettings() {
       if (field.type === "checkbox") field.checked = settings[key];
       else field.value = settings[key];
     }
-    $("auto-model-off").hidden = settings.auto_model;
+    $("auto-model-off").toggleAttribute("data-collapsed", settings.auto_model);
+    $("auto-model-off").inert = settings.auto_model;
     $("settings-width").value = commander.width + " px";
     if (!dialog.open) dialog.showModal();
   } catch (e) {
@@ -2257,7 +2278,7 @@ function renderCommander() {
     const command = "npm install -g @anthropic-ai/claude-code";
     setCommanderCard("cli", "找不到 claude 命令",
       "本机 PATH 里没有检测到 Claude Code CLI。安装并登录后，点「重新检测」即可在指挥席对话。",
-      [["复制安装命令", () => copyCommand(command)], ["重新检测", start]], command);
+      [["一键安装 Claude Code", () => requestInstall("claude")], ["复制安装命令", () => copyCommand(command)], ["重新检测", start]], command);
   } else if (commander.error || (unavailable && commander.reason)) {
     setCommanderCard("engine", "内置指挥席未能启动",
       "终端引擎初始化失败（" + (commander.error || commander.reason) + "）。你可以改用 Windows Terminal 打开，看板仍会实时同步进度。",
@@ -2743,7 +2764,8 @@ function bindCommander() {
     setExpanded(panel, event.currentTarget, panel.inert);
   };
   $("settings-form").elements.namedItem("auto_model").onchange = event => {
-    $("auto-model-off").hidden = event.target.checked;
+    $("auto-model-off").toggleAttribute("data-collapsed", event.target.checked);
+    $("auto-model-off").inert = event.target.checked;
     if (event.target.checked) animateUI($("auto-model-help"), [{opacity:.55},{opacity:1}], 180, "--ease-out");
     if (!reduced) {
       event.target.animate([{transform:"scaleX(1)"},{transform:"scaleX(1.12)",offset:.55},{transform:"scaleX(1)"}],
@@ -2985,7 +3007,8 @@ function tierBadge(run) {
   const from = TIER_COPY[run.tier_from];
   const model = run.resolved_model || "默认模型";
   const effort = run.resolved_effort || "默认推理强度";
-  const tip = "任务档位：" + tier[1] + " · 已自动分配 " + model + "（" + effort + "）以节省 token";
+  const tip = "任务档位：" + tier[1] + " · 已自动分配 " + model + "（" + effort + "）以节省 token" +
+    (from ? "（由" + from[1] + "自动升档）" : "");
   return '<span class="tag tier-badge" title="' + esc(tip) + '">' + (from ? from[0] + " → " : "") + tier[0] + '</span>';
 }
 function tags(r) {
@@ -3031,7 +3054,7 @@ function renderLanes() {
       const dur = r.status === "running"
         ? '<span data-live="' + esc(r.started || r.created) + '">' + fmtDur(r.started || r.created) + '</span>'
         : fmtDur(r.started || r.created, r.ended);
-      return '<div class="card ' + esc(r.status) + (sel === r.id ? " sel" : "") + '" data-id="' + esc(r.id) + '" style="--c:' + n.color + '" title="' + esc(r.title) + '">' +
+      return '<div class="card ' + esc(r.status) + (sel === r.id ? " sel" : "") + '" data-id="' + esc(r.id) + '" tabindex="0" role="button" style="--c:' + n.color + '" title="' + esc(r.title) + '">' +
         '<div class="card-title">' + esc(r.title) + '</div>' +
         '<div class="card-meta"><div class="card-tags">' + tags(r) + '</div>' +
         '<div class="card-time">' + hm(r.started || r.created) + ' · ' + dur + '</div></div>' +
@@ -3047,7 +3070,7 @@ function renderLanes() {
   }).join("");
 
   scroller.querySelectorAll(".card").forEach(el => {
-    el.onclick = () => openRun(el.dataset.id);
+    bindActivate(el, () => openRun(el.dataset.id));
   });
   scroller.querySelectorAll(".lane").forEach(l => {
     const reflection = reflections.get(l.dataset.key);
@@ -3116,6 +3139,38 @@ function renderAccounts(d) {
     '<div class="acc-section"><h3>这个项目近 7 天</h3>' + (usage ? '<div class="acc-usage">' + usage + '</div>' : '<div class="empty">近 7 天没有派过活。</div>') + '</div>';
   $("accounts-checked").textContent = d.checked ? "检测于 " + hms(d.checked) : "";
 }
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const focusTraps = new WeakMap();
+function trapFocus(layer) {
+  const active = !layer.hidden, handler = focusTraps.get(layer);
+  if (active && !handler) {
+    const onKey = ev => {
+      if (ev.key !== "Tab" || layer.hidden) return;
+      const items = [...layer.querySelectorAll(FOCUSABLE)]
+        .filter(el => el.getClientRects().length && !el.closest("[inert]"));
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (!layer.contains(document.activeElement)) {
+        ev.preventDefault();
+        (ev.shiftKey ? last : first).focus();
+      } else if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault(); last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    focusTraps.set(layer, onKey);
+  } else if (!active && handler) {
+    document.removeEventListener("keydown", handler, true);
+    focusTraps.delete(layer);
+  }
+}
+function setLayerHidden(layer, hidden) {
+  layer.hidden = hidden;
+  trapFocus(layer);
+}
+
 async function loadAccounts(fresh) {
   const project = state.projectId, seq = ++accountsSeq;
   const body = $("accounts-body");
@@ -3133,12 +3188,14 @@ async function loadAccounts(fresh) {
 }
 function openAccounts() {
   $("accounts-dialog").hidden = false;
+  trapFocus($("accounts-dialog"));
   $("accounts-close").focus();
   loadAccounts(false);
 }
 function closeAccounts() {
   if ($("accounts-dialog").hidden) return;
   $("accounts-dialog").hidden = true;
+  trapFocus($("accounts-dialog"));
   accountsSeq++;
   $("accounts-open").focus();
 }
@@ -3289,7 +3346,7 @@ function renderEvents() {
     const r = e.r;
     if (e.type === "start") {
       const from = wf.commander || "claude";
-      return '<div class="ev start" data-run="' + esc(r.id) + '">' +
+      return '<div class="ev start" data-run="' + esc(r.id) + '" tabindex="0" role="button">' +
         '<span class="ev-time">' + hms(e.t.toISOString()) + '</span><span class="ev-icon">▶</span>' +
         '<span class="ev-text"><span class="an" style="--c:' + agentColor(from) + '">' + esc(from) + '</span> → ' +
         '<span class="an" style="--c:' + agentColor(r.agent) + '">' + esc(r.agent) + '</span> · ' +
@@ -3298,12 +3355,12 @@ function renderEvents() {
     const st = r.status;
     const icon = st === "done" ? "✓" : st === "stopped" ? "■" : "✗";
     const cls = st === "done" ? "ok" : st === "stopped" ? "stop" : "bad";
-    return '<div class="ev end ' + cls + '" data-run="' + esc(r.id) + '">' +
+    return '<div class="ev end ' + cls + '" data-run="' + esc(r.id) + '" tabindex="0" role="button">' +
       '<span class="ev-time">' + hms(e.t.toISOString()) + '</span><span class="ev-icon">' + icon + '</span>' +
       '<span class="ev-text"><span class="an" style="--c:' + agentColor(r.agent) + '">' + esc(r.agent) + '</span> · ' +
       esc(STATUS_PLAIN[st] || st) + '</span></div>';
   }).join("");
-  box.querySelectorAll(".ev").forEach(el => { el.onclick = () => openRun(el.dataset.run); });
+  box.querySelectorAll(".ev").forEach(el => { bindActivate(el, () => openRun(el.dataset.run)); });
   box.scrollTop = top;
 }
 
@@ -3729,7 +3786,12 @@ $("flow-toggle").onclick = ev => {
   if (focused) $("collapse").focus({preventScroll:true});
 };
 document.querySelectorAll("#mode-seg button").forEach(b => {
-  b.onclick = () => { statsMode = b.dataset.mode === "stats"; applyStats(true); };
+  b.onclick = () => {
+    const next = b.dataset.mode === "stats";
+    if (next === statsMode) return;
+    statsMode = next;
+    applyStats(true);
+  };
 });
 
 /* ── 时钟 ───────────────────────────────────── */
@@ -3748,8 +3810,13 @@ setInterval(tickClock, 1000);
 
 /* ── 抽屉 ───────────────────────────────────── */
 function curRun() { return sel ? runById(sel) : null; }
+let drawerFocusReturn = null;
 function openRun(id) {
   if (!id || !runById(id)) return;
+  if (!$("drawer").classList.contains("open")) {
+    const current = document.activeElement;
+    drawerFocusReturn = current && current !== document.body ? current : null;
+  }
   sel = id;
   tab = "log"; logOff = 0; logText = ""; logBusy = false;
   $("d-body").textContent = "";
@@ -3761,15 +3828,21 @@ function openRun(id) {
   stopUntil = 0; stopBusy = false;
   document.querySelectorAll(".card,.th-step").forEach(c => c.classList.toggle("sel", c.dataset.id === id));
   renderDrawerHead(); renderTabs(); loadTab();
+  $("d-close").focus({preventScroll:true});
 }
 function closeDrawer() {
+  const wasOpen = $("drawer").classList.contains("open");
   $("drawer").classList.remove("open");
   $("scrim").classList.remove("open");
   $("drawer").setAttribute("aria-hidden", "true");
   $("drawer").inert = true;
+  clearTabOutCopies();
   document.querySelectorAll(".card.sel,.th-step.sel").forEach(c => c.classList.remove("sel"));
   sel = null;
   clearCharacterHighlight();
+  const target = drawerFocusReturn;
+  drawerFocusReturn = null;
+  if (wasOpen && target && target.isConnected && typeof target.focus === "function") target.focus({preventScroll:true});
 }
 function renderDrawerHead() {
   const r = curRun();
@@ -3808,15 +3881,17 @@ function renderTabs() {
   $("d-tabs").querySelectorAll("button").forEach(b => {
     b.classList.toggle("on", b.dataset.k === tab);
     b.setAttribute("aria-pressed", String(b.dataset.k === tab));
-    b.onclick = () => {
+    b.onclick = async () => {
       if (tab === b.dataset.k) return;
       const body = $("d-body");
       tabOut(body);
       body.dataset.tabMotion = "";
       tab = b.dataset.k; logOff = 0; logText = ""; logBusy = false;
       body.textContent = "";
-      renderDrawerHead(); renderTabs(); loadTab();
-      tabIn(body);
+      renderDrawerHead(); renderTabs();
+      const myTab = tab;
+      await loadTab();
+      if (tab === myTab && sel && body.isConnected) tabIn(body);
     };
   });
   moveSegment(seg);
@@ -4233,6 +4308,7 @@ function openPalette() {
   paletteOpen = true;
   paletteSel = 0;
   $("palette").hidden = false;
+  trapFocus($("palette"));
   $("proj").setAttribute("aria-expanded", "true");
   $("palette-search").value = "";
   $("palette-open").hidden = !desktopUI;
@@ -4249,6 +4325,7 @@ function closePalette() {
   if (!paletteOpen) return;
   paletteOpen = false;
   $("palette").hidden = true;
+  trapFocus($("palette"));
   $("proj").setAttribute("aria-expanded", "false");
   try { $("proj").focus(); } catch (e) {}
 }
@@ -4425,6 +4502,7 @@ function showInitCard(path) {
   pendingInitPath = path;
   $("init-title").textContent = "「" + folderName(path) + "」还没有初始化 orch";
   $("init-card").hidden = false;
+  trapFocus($("init-card"));
   focusButton("init-confirm");
 }
 async function confirmInit() {
@@ -4433,6 +4511,7 @@ async function confirmInit() {
   const r = await req("/api/projects/init", {method: "POST", body: {path}});
   if (r.ok && r.data && r.data.ok) {
     $("init-card").hidden = true;
+    trapFocus($("init-card"));
     pendingInitPath = "";
     if (lockedId) clearLock(true);
     suppressFollowOnce = true;
@@ -4500,7 +4579,7 @@ const INSTALL_PAGE = "已打开下载页，装好后点「重新检测」";
 const INSTALL_FAILED = "已保留完整输出，点开日志看具体报错。";
 const installPending = new Set(), downloadOpened = new Set();
 let installTools = [], installs = {}, doctorAgents = [], installSignature = "", installEpoch = 0;
-let doctorRequest = null, installTimer = 0, readyTimer = 0;
+let doctorRequest = null, installTimer = 0, readyTimer = 0, doctorMissing = null;
 
 function installStatus(tool) {
   return installs[tool.id] || tool.install;
@@ -4516,10 +4595,10 @@ function installElapsed(status) {
 }
 function installError(text) {
   if (/eacces|access is denied|elevation|0x800704c7|cancel(?:l)?ed|权限|拒绝访问/i.test(text)) {
-    return "系统取消了权限确认，如需继续请重新点击「安装」。";
+    return "系统取消了权限确认，如需继续请重新点击「安装」";
   }
   if (/econn|enotfound|etimedout|network|proxy|connect|下载失败|网络|代理/i.test(text)) {
-    return "无法连接下载源，请检查网络或代理设置后重试。";
+    return "无法连接下载源，请检查网络或代理设置后重试";
   }
   return "";
 }
@@ -4556,8 +4635,14 @@ function renderInstallCenter() {
   const scriptMissing = missing.filter(tool => tool.can_install && tool.mode === "script");
   const checkingInstall = installPending.size > 0 || installTools.some(tool => installing(installStatus(tool)));
   const all = $("doctor-all");
-  all.hidden = missing.length < 2;
-  all.disabled = !scriptMissing.some(tool => !installing(installStatus(tool))) || installPending.size > 0;
+  const single = missing.length === 1 ? missing[0] : null;
+  all.hidden = missing.length < 1;
+  all.textContent = single ? "安装 " + single.label : "全部安装";
+  if (single) all.dataset.tool = single.id;
+  else delete all.dataset.tool;
+  all.disabled = installPending.size > 0 || (single
+    ? installing(installStatus(single)) || !single.can_install
+    : !scriptMissing.some(tool => !installing(installStatus(tool))));
   const summary = !installTools.length ? "未能读取工具状态，请重新检测。" : missing.length
     ? "已就绪 " + (installTools.length - missing.length) + "/" + installTools.length + " 项 · 缺少 " +
       missing.map(tool => tool.label).join("、") + "，点右侧直接安装"
@@ -4628,8 +4713,12 @@ function loadDoctor(fresh = false) {
       if (Array.isArray(report?.tools)) {
         installTools = report.tools;
         installs = report.installs || {};
+        const missing = installTools.filter(tool => !tool.ok).length;
+        const installingNow = Object.values(installs).some(installing) || installTools.some(tool => installing(tool.install));
+        const recovered = doctorMissing !== null && doctorMissing > 0 && missing === 0;
+        doctorMissing = missing;
         for (const tool of installTools) if (tool.ok) downloadOpened.delete(tool.id);
-        if (!doctorDismissed) $("doctor-bar").hidden = false;
+        if (!doctorDismissed && (missing > 0 || installingNow || recovered)) $("doctor-bar").hidden = false;
       }
       renderInstallCenter();
       renderCharacters(false);
@@ -4663,7 +4752,7 @@ async function requestInstall(kind) {
       }
     }
   } catch (e) {
-    showToast(installError(e.message) || e.message || "安装未启动，请重试。");
+    showToast(installError(e.message) || e.message || "安装未启动，请重试");
   } finally {
     installPending.delete(kind);
     ++installEpoch;
@@ -4681,11 +4770,13 @@ function showCloseDialog() {
   $("close-remember").checked = false;
   updateCloseCopy();
   $("close-dialog").hidden = false;
+  trapFocus($("close-dialog"));
   focusButton("close-tray");
 }
 function chooseClose(choice) {
   const remember = !!$("close-remember").checked;
   $("close-dialog").hidden = true;
+  trapFocus($("close-dialog"));
   callDesk("close_choice", choice, remember);
 }
 function askQuit(n, sessions) {
@@ -4699,6 +4790,7 @@ function askQuit(n, sessions) {
     ? "还有 " + count + " 个任务在跑。退出 orch 不会停止它们，它们会照常跑完并写回执。"
     : "退出 orch 后，网页副屏与任务通知会停止。";
   $("quit-dialog").hidden = false;
+  trapFocus($("quit-dialog"));
   focusButton("quit-yes");
 }
 
@@ -5009,6 +5101,7 @@ function toggleCharacterStage() {
   const center = document.querySelector(".console");
   const before = center.getBoundingClientRect();
   if (stageFolded && !document.hidden && wide) {
+    clearTabOutCopies();
     for (const rail of wings.children) {
       const copy = rail.cloneNode(true), rect = rail.getBoundingClientRect();
       if (!rect.width) continue;
@@ -5019,8 +5112,9 @@ function toggleCharacterStage() {
       copy.setAttribute("aria-hidden","true");
       Object.assign(copy.style,{left:rect.left + "px",top:rect.top + "px",width:rect.width + "px",height:rect.height + "px"});
       $("stage").after(copy);
+      tabOutCopies.add(copy);
       animateUI(copy,[{opacity:1},{opacity:0,transform:"translateX(" + shift + "px)"}],160,"--ease-in")
-        .finished.then(() => copy.remove(), () => copy.remove());
+        .finished.then(() => { copy.remove(); tabOutCopies.delete(copy); }, () => { copy.remove(); tabOutCopies.delete(copy); });
     }
   }
   applyCharacterStage(true);
@@ -5827,7 +5921,7 @@ function bindShellUI() {
   };
   $("follow-lock").onclick = () => lockTo(followPrevId);
   $("doctor-more").onclick = () => setDoctorDetail($("doctor-detail").inert);
-  $("doctor-all").onclick = () => requestInstall("all");
+  $("doctor-all").onclick = () => requestInstall($("doctor-all").dataset.tool || "all");
   $("install-menu-item").onclick = () => {
     closeMore(false);
     openInstallCenter();
@@ -5861,19 +5955,19 @@ function bindShellUI() {
   };
   $("doctor-ignore").onclick = () => { doctorDismissed = true; hideInstallCenter(); };
   $("init-confirm").onclick = confirmInit;
-  $("init-other").onclick = () => { $("init-card").hidden = true; openOtherDir(); };
+  $("init-other").onclick = () => { setLayerHidden($("init-card"), true); openOtherDir(); };
   $("close-tray").onclick = () => chooseClose("tray");
   $("close-quit").onclick = () => chooseClose("quit");
-  $("close-cancel").onclick = () => { $("close-dialog").hidden = true; };
-  $("quit-yes").onclick = () => { $("quit-dialog").hidden = true; callDesk("quit"); };
-  $("quit-no").onclick = () => { $("quit-dialog").hidden = true; };
+  $("close-cancel").onclick = () => setLayerHidden($("close-dialog"), true);
+  $("quit-yes").onclick = () => { setLayerHidden($("quit-dialog"), true); callDesk("quit"); };
+  $("quit-no").onclick = () => setLayerHidden($("quit-dialog"), true);
   $("quit-tray").onclick = () => {
-    $("quit-dialog").hidden = true;
+    setLayerHidden($("quit-dialog"), true);
     callDesk("close_choice", "tray", false);
   };
   for (const id of ["init-card", "close-dialog", "quit-dialog"]) {
     $(id).addEventListener("click", ev => {
-      if (ev.target === $(id)) $(id).hidden = true;
+      if (ev.target === $(id)) setLayerHidden($(id), true);
     });
   }
   document.addEventListener("keydown", ev => {
@@ -5891,9 +5985,9 @@ function bindShellUI() {
       return;
     }
     if (ev.key === "Escape") {
-      if (!$("close-dialog").hidden) { $("close-dialog").hidden = true; return; }
-      if (!$("quit-dialog").hidden) { $("quit-dialog").hidden = true; return; }
-      if (!$("init-card").hidden) { $("init-card").hidden = true; return; }
+      if (!$("close-dialog").hidden) { setLayerHidden($("close-dialog"), true); return; }
+      if (!$("quit-dialog").hidden) { setLayerHidden($("quit-dialog"), true); return; }
+      if (!$("init-card").hidden) { setLayerHidden($("init-card"), true); return; }
       if (moreMenuOpen) { closeMore(true); return; }
       if (deckTrigger) { closeCharacterDeck(true); return; }
       if (paletteOpen) { ev.preventDefault(); closePalette(); return; }
@@ -5952,6 +6046,7 @@ function apply(data, activitySwitched) {
     doctorAgents = [];
     installTools = [];
     installs = {};
+    doctorMissing = null;
     ++installEpoch;
     clearTimeout(installTimer);
     hideInstallCenter();
