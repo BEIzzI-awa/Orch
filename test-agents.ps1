@@ -10,6 +10,7 @@ Write-Host "==> doctor" -ForegroundColor Cyan
 Run @("doctor")
 
 $tests = @(
+  @{ agent = "codex"; prompt = "Reply exactly with: CODEX_OK" }
   @{ agent = "gemini"; prompt = "Reply exactly with: GEMINI_OK" }
   @{ agent = "deepseek"; prompt = "Reply exactly with: DSH_OK" }
   @{ agent = "claude-review"; prompt = "Reply exactly with: REVIEW_OK" }

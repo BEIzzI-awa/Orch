@@ -18,6 +18,7 @@ quota_cooldown_minutes = 60   # 非 Codex 的 agent 报额度错误后，多久�
 quota_threshold = 100         # Codex 5 小时 / 每周额度用到这个百分比就先不派给它
 auto_dashboard = true        # 调用 agent 时看板没开就自动在后台拉起来
 skills_index = "D:/Agents/skills/README.md"   # 本机共享 skills 库入口；plan/dispatch/run 会自动提醒 agent 去读
+# notify_done = false            # 桌面版在任务完成时不弹通知（失败、方案就位、审查结论的通知不受影响）
 
 # 分道：派活单里写「类型：复杂 / 简单 / 调研」（或 dispatch --lane），按顺序挑第一个额度够的；
 # 运行中额度用完，orch 会把同一张派活单自动交给下一个。没写类型的走 default 这条道。
@@ -76,3 +77,10 @@ color = "#C9694A"
 cmd = ["claude", "-p", "--model", "claude-opus-5", "--effort", "medium",
        "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands",
        "--no-session-persistence"]
+
+# ── API key：只用来在看板的「账号与额度」里查余额 ──
+# orch 不保存 key，只读这里写的环境变量名。不写这一节时默认只有 DeepSeek。
+# [providers.deepseek]
+# label = "DeepSeek"
+# key_env = "DEEPSEEK_API_KEY"
+# balance = "deepseek"         # 余额查询方式，目前只支持 deepseek

@@ -131,8 +131,36 @@ def tray_detail(workflow: dict, console: dict | None = None) -> str:
     return "orch · 待命中"
 
 
-def notify_events(runs: list[dict], seen: set, project: str) -> list[tuple[str, str]]:
-    """只有三种通知：方案就位 / 审查结论 / 失败或失联；同一个 run 只返回一次。"""
+def _took(rec: dict) -> str:
+    """「，用时 6 分 24 秒」；算不出来就返回空串。"""
+    try:
+        start = dt.datetime.fromisoformat(str(rec.get("started") or rec.get("created")))
+        end = dt.datetime.fromisoformat(str(rec.get("ended")))
+        secs = int((end - start).total_seconds())
+    except (TypeError, ValueError):
+        return ""
+    if secs < 0:
+        return ""
+    if secs < 60:
+        return f"，用时 {secs} 秒"
+    if secs < 3600:
+        return f"，用时 {secs // 60} 分 {secs % 60} 秒"
+    return f"，用时 {secs // 3600} 小时 {secs % 3600 // 60} 分"
+
+
+def _is_acceptance(rec: dict) -> bool:
+    """和 orch.classify_run 里「验收」的判断保持一致。"""
+    if rec.get("kind") != "run":
+        return False
+    title = str(rec.get("title") or "")
+    return str(rec.get("out") or "").startswith("reviews/") or "验收" in title or "accept" in title.lower()
+
+
+def notify_events(runs: list[dict], seen: set, project: str, done: bool = True) -> list[tuple[str, str]]:
+    """通知四类事：方案就位 / 审查结论 / 失败或失联 / 任务完成（派活交回、验收做完）。同一个 run 只返回一次。
+
+    done=False 时不通知「任务完成」这一类（agents.toml 的 notify_done = false）。
+    """
     out: list[tuple[str, str]] = []
     name = str(project or "")
     prefix = f"{name} · " if name else ""
@@ -166,6 +194,21 @@ def notify_events(runs: list[dict], seen: set, project: str) -> list[tuple[str, 
             else:
                 body = f"{prefix}「{title}」退出异常，请回指挥台查看日志。"
             out.append((f"{who} 执行受挫", body))
+        elif done and kind == "dispatch" and status == "done":
+            who = str(rec.get("agent") or "agent")
+            receipt = rec.get("receipt_status")
+            if receipt == "partial":
+                out.append((f"{who} 只完成了一部分", f"{prefix}「{title}」有没做完的部分，回执里写了原因。"))
+            elif receipt == "blocked":
+                out.append((f"{who} 卡住了", f"{prefix}「{title}」没法继续，回执里写了原因。"))
+            elif rec.get("warning"):
+                # orch 在收尾时写的提醒：没写回执，或回执不是合法的 JSON
+                out.append((f"{who} 结束了，但回执有问题", f"{prefix}「{title}」：{rec['warning']}。可能没做完，请回指挥台看日志。"))
+            else:
+                out.append((f"{who} 交付了", f"{prefix}「{title}」已完成{_took(rec)}，等你验收。"))
+        elif done and status == "done" and _is_acceptance(rec):
+            who = str(rec.get("agent") or "agent")
+            out.append((f"{who} 验收完了", f"{prefix}「{title}」已做完{_took(rec)}，结论在报告里。"))
         else:
             continue
         seen.add(rid)
@@ -1470,7 +1513,11 @@ class Tray:
             return
         if ctx is not None and not pending:
             runs = ctx.list_runs()
-            events = notify_events(runs, self.seen, name)
+            try:
+                want_done = bool(ctx.setting("notify_done", True))
+            except (Exception, SystemExit):
+                want_done = True
+            events = notify_events(runs, self.seen, name, done=want_done)
             if events:
                 if not (focused and getattr(shell.window, "visible", True)):
                     for title, body in events:

@@ -42,6 +42,8 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 if sys.version_info < (3, 11):
     sys.exit("orch 需要 Python 3.11 以上 (｡•́︿•̀｡)  当前版本: " + sys.version.split()[0])
@@ -102,6 +104,7 @@ quota_cooldown_minutes = 60   # 非 Codex 的 agent 报额度错误后，多久�
 quota_threshold = 100         # Codex 5 小时 / 每周额度用到这个百分比就先不派给它
 auto_dashboard = true        # 调用 agent 时看板没开就自动在后台拉起来
 skills_index = "{builtin_skills}"   # 随 orch 分发的 skills 索引
+# notify_done = false            # 桌面版在任务完成时不弹通知（失败、方案就位、审查结论的通知不受影响）
 
 # 分道：派活单里写「类型：复杂 / 简单 / 调研」（或 dispatch --lane），按顺序挑第一个已安装且额度够的；
 # 运行中额度用完，orch 会把同一张派活单自动交给下一个。没写类型的走 default 这条道。
@@ -156,6 +159,17 @@ color = "#C9694A"
 cmd = ["claude", "-p", "--effort", "medium",
        "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands",
        "--no-session-persistence"]
+
+# ── API key：只用来在看板的「账号与额度」里查余额 ──
+# orch 不保存 key，只读这里写的环境变量名。不写这一节时默认只有 DeepSeek。
+# [providers.deepseek]
+# label = "DeepSeek"
+# key_env = "DEEPSEEK_API_KEY"
+# balance = "deepseek"         # 余额查询方式，目前只支持 deepseek
+#
+# [providers.xai]
+# label = "Grok"
+# key_env = "XAI_API_KEY"       # 没写 balance 的只显示配没配
 """
 
 TASK_TEMPLATE = """\
@@ -210,7 +224,7 @@ CLAUDE_SECTION = """\
 用户会在网页看板（`python orch.py dashboard`）上实时看每个 agent 在做什么。
 
 ### 流程
-1. 用户说出需求 → Claude 读代码，写大框架方案（架构 + 视觉/交互设计）到 `plans/<日期>-claude.md`。
+1. 用户说出需求 → Claude 读代码（装了 Nowledge Mem 的话，先按下面「记忆」一节查一遍以前的决定），写大框架方案（架构 + 视觉/交互设计）到 `plans/<日期>-claude.md`。
 2. 同时运行 `python orch.py plan "<需求的完整描述>" --bg`，让 Gemini 独立出并列方案（侧重设计灵感和文案），
    再用 `python orch.py wait <id>` 等结果（输出在 `plans/` 里）。
 3. 把两份整理成 `plans/<日期>-options.md`：方案 A（Claude）和方案 B（Gemini）并排对比，
@@ -222,13 +236,23 @@ CLAUDE_SECTION = """\
    前后端可以同时各派一张并行干（会同时跑两个 Codex，额度用得更快），但两边要改不同的文件。`python orch.py quota` 看额度。
 6. 验收（两人一起）：
    - Claude：读 `receipts/<名字>.json` 和 `git diff`，跑测试，截图看视觉效果。
-   - Gemini：`python orch.py run gemini -f <验收说明> --out reviews/<日期>-<名字>-gemini.md --title "验收：交互和文案"`。
+   - Gemini：`python orch.py run gemini -f <验收说明> --out reviews/<日期>-<名字>-gemini.md --task tasks/<名字>.md --title "验收：交互和文案"`（`--task` 让看板把这次验收归到那张派活单名下）。
    - 有问题就补充派活单，重新 dispatch（照样按类型分道）。
 7. 通过后开 PR，运行 `python orch.py review` 做代码审查（默认由 Claude 只读审查，每个分支最多 2 轮），处理意见后合并。
 
 ### 共享设计规范
 - `agents.toml` 的 `skills_index` 默认用 `{builtin_skills}` 指向随 orch 分发的 skills 索引。plan/dispatch/run 会在任务末尾附上入口路径（`run --no-skills` 可关）。
 - 做界面、视觉、动效、视频、图表或文案前，先读索引里的 `design` 入口。Claude 写方案与派活单时注明用到的 skill，验收时对照设计检查清单。
+
+### 记忆（Nowledge Mem，只有总指挥读写）
+本机装了 Nowledge Mem 才做这一节。`nmem status` 连不上、也没有它的 MCP 工具时直接跳过，不要因此停下流程。
+- **开工前查**：写方案前，用项目名和需求里的关键词搜以前的决定和踩过的坑（MCP 的 `memory_search`，或 `nmem --json m search "<关键词>"`）。
+  用得上的写进方案的「背景」，并注明来自记忆。
+- **派活单里带背景**：其他成员不读写记忆。执行者需要知道的旧决定、约定和坑，由 Claude 摘成几句写进派活单。
+  只摘和这张单有关的，不整段照搬；记忆里的私人信息不进派活单、方案或 prompt。
+- **定下来就存**：用户裁定方案后、验收通过后，各存一条（MCP 的 `memory_add`，或 `nmem m add "<内容>" --title "<标题>" -l <项目名> -l orch`）：
+  定了什么、为什么、放弃了什么、踩了什么坑。一条只说一件事。谁跑了几分钟这类流水不存，看板上有。
+- 记忆可能过时。和代码现状对不上时以代码为准，并把那条记忆改正。
 
 ### 规则
 - plan/run/review 的长任务加 `--bg`，然后用 `wait`（单次默认等 9 分钟）。
@@ -1543,7 +1567,7 @@ def print_result(ctx: Ctx, rec: dict):
 
 # ───────────────────────── 命令实现 ─────────────────────────
 
-def init_project(root: Path) -> list[str]:
+def init_project(root: Path, update_claude: bool = False) -> list[str]:
     ctx = Ctx(root)
     root = ctx.root
     for d in (ctx.orch, ctx.runs, ctx.logs, ctx.plans, ctx.tasks, ctx.receipts, ctx.reviews):
@@ -1564,6 +1588,13 @@ def init_project(root: Path) -> list[str]:
         section = CLAUDE_SECTION.replace("python orch.py", cli_name())
         cm.write_text(existing + sep + section, encoding="utf-8")
         made.append("CLAUDE.md")
+    elif update_claude:
+        # 只换两个标记之间的那一段，标记外面用户自己写的内容不动。
+        section = CLAUDE_SECTION.replace("python orch.py", cli_name())
+        fresh = re.sub(r"<!-- orch:start -->.*?<!-- orch:end -->\n?", lambda _m: section, existing, count=1, flags=re.S)
+        if fresh != existing:
+            cm.write_text(fresh, encoding="utf-8")
+            made.append("CLAUDE.md（工作流说明已更新到当前版本）")
     gi = root / ".gitignore"
     gtxt = gi.read_text(encoding="utf-8") if gi.exists() else ""
     need = [x for x in (".orch/", "logs/") if x not in gtxt.splitlines()]
@@ -1575,7 +1606,7 @@ def init_project(root: Path) -> list[str]:
 
 
 def cmd_init(ctx: Ctx, a):
-    made = init_project(ctx.root)
+    made = init_project(ctx.root, update_claude=getattr(a, "update_claude", False))
     print(f"✓ 初始化完成：{ctx.root}")
     for m in made:
         print(f"  + {m}" + ("（追加了工作流说明）" if m == "CLAUDE.md" else ""))
@@ -1594,6 +1625,196 @@ def doctor_report(ctx: Ctx) -> dict:
     return {"ok": bool(git_path) and all(agent["ok"] for agent in agents),
             "git": {"ok": bool(git_path), "path": git_path}, "agents": agents,
             "lanes": ctx.setting("lanes", {}) or {}}
+
+
+# ───────────────────────── 账号与额度 ─────────────────────
+# 两条原则：
+# 1. 登录走各家官方命令。Orch 不读它们的凭据文件，不碰密码和令牌，只运行官方的「查状态」命令。
+# 2. API key 只从环境变量读。Orch 不保存 key，接口只回「配没配」和末 4 位，用来查余额。
+
+ACCOUNT_KINDS = {
+    "claude": {"label": "Claude", "status": ["auth", "status", "--json"], "login": ["auth", "login"]},
+    "codex": {"label": "ChatGPT", "status": ["login", "status"], "login": ["login"]},
+    # Antigravity 没有查询登录状态的命令；直接运行 agy 会在没登录时引导登录。
+    "agy": {"label": "Gemini", "status": None, "login": []},
+}
+DEFAULT_PROVIDERS = {"deepseek": {"label": "DeepSeek", "key_env": "DEEPSEEK_API_KEY", "balance": "deepseek"}}
+ACCOUNT_TTL = 60      # 登录状态缓存多少秒（查一次要起一个子进程）
+BALANCE_TTL = 300     # 余额缓存多少秒
+_account_cache: dict = {}
+_account_lock = threading.Lock()
+
+
+def account_kind(cmd) -> str | None:
+    """agent 的命令属于哪家的账号体系（看可执行文件名）。"""
+    if not cmd:
+        return None
+    name = Path(str(cmd[0]).replace("\\", "/")).name.lower()
+    name = re.sub(r"\.(exe|cmd|bat|ps1)$", "", name)
+    return name if name in ACCOUNT_KINDS else None
+
+
+def mask_account(text: str | None) -> str | None:
+    """邮箱只留头尾，看板可能被投屏或截图。"""
+    if not text or "@" not in text:
+        return text or None
+    local, _, domain = text.partition("@")
+    shown = local if len(local) <= 2 else local[:2] + "…" + local[-1]
+    return f"{shown}@{domain}"
+
+
+def _cached(key, ttl: float, fresh: bool, compute):
+    now = time.monotonic()
+    with _account_lock:
+        hit = _account_cache.get(key)
+        if hit and not fresh and now - hit[0] < ttl:
+            return hit[1]
+    value = compute()
+    with _account_lock:
+        _account_cache[key] = (now, value)
+    return value
+
+
+def _probe(args: list[str], timeout: float = 8.0) -> tuple[int | None, str]:
+    kw = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        p = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout,
+                           encoding="utf-8", errors="replace", **kw)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, ""
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def check_account(kind: str, exe: str) -> dict:
+    """运行官方的状态命令，整理成 {state, detail, account}。state: in / out / unknown。"""
+    status = ACCOUNT_KINDS[kind]["status"]
+    if status is None:
+        return {"state": "unknown", "detail": "它没有提供查询登录状态的命令，派一句话过去才知道", "account": None}
+    code, out = _probe([exe, *status])
+    if code is None:
+        return {"state": "unknown", "detail": "状态命令没有响应", "account": None}
+    if kind == "claude":
+        try:
+            data = json.loads(out[out.index("{"):out.rindex("}") + 1])
+        except ValueError:
+            return {"state": "unknown", "detail": "看不懂状态命令的输出，可能是版本太旧", "account": None}
+        if not data.get("loggedIn"):
+            return {"state": "out", "detail": "", "account": None}
+        how = {"claude.ai": "订阅账号", "console": "API 账号", "api_key": "API key"}.get(
+            str(data.get("authMethod") or ""), str(data.get("authMethod") or ""))
+        plan = data.get("subscriptionType")
+        detail = how + (f"（{plan}）" if plan else "")
+        return {"state": "in", "detail": detail, "account": mask_account(data.get("email"))}
+    low = out.lower()
+    if "not logged in" in low or "logged out" in low:
+        return {"state": "out", "detail": "", "account": None}
+    if "logged in" in low:
+        detail = "ChatGPT 账号" if "chatgpt" in low else "API key" if "api key" in low else ""
+        return {"state": "in", "detail": detail, "account": None}
+    return {"state": "unknown", "detail": "看不懂状态命令的输出", "account": None}
+
+
+def deepseek_balance(key: str, url: str = "https://api.deepseek.com/user/balance") -> dict:
+    req = Request(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+    try:
+        with urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except HTTPError as e:
+        return {"ok": False, "error": "key 无效或已停用" if e.code in (401, 403) else f"查询失败（HTTP {e.code}）"}
+    except (OSError, ValueError):
+        return {"ok": False, "error": "查询失败，可能是网络不通"}
+    items = [{"currency": str(b.get("currency") or ""), "total": str(b.get("total_balance") or "0"),
+              "granted": str(b.get("granted_balance") or "0"), "topped_up": str(b.get("topped_up_balance") or "0")}
+             for b in data.get("balance_infos") or [] if isinstance(b, dict)]
+    return {"ok": True, "available": bool(data.get("is_available")), "items": items}
+
+
+def accounts_report(ctx: Ctx, fresh: bool = False, now: dt.datetime | None = None) -> dict:
+    now = now or dt.datetime.now().astimezone()
+    accounts: dict[str, dict] = {}
+    for name, ag in ctx.agents().items():
+        kind = account_kind(ag.get("cmd"))
+        if not kind:
+            continue
+        row = accounts.get(kind)
+        if row:
+            row["agents"].append(name)          # claude 和 claude-review 用的是同一个登录
+            continue
+        exe = shutil.which(str(ag["cmd"][0]))
+        row = {"kind": kind, "label": ACCOUNT_KINDS[kind]["label"], "agents": [name],
+               "color": ag.get("color"), "can_login": bool(exe), "account": None, "quota": []}
+        if exe:
+            row.update(_cached(("account", kind, exe), ACCOUNT_TTL, fresh, lambda k=kind, e=exe: check_account(k, e)))
+        else:
+            row.update(state="missing", detail=f"没有找到命令 {ag['cmd'][0]}")
+        if ag.get("quota_probe") == "codex":
+            snap = codex_rate_snapshot() or {}
+            for win, label in (("primary", "5 小时"), ("secondary", "本周")):
+                w = snap.get(win)
+                if w and w.get("resets_at", 0) > now.timestamp():
+                    row["quota"].append({"label": label, "used": round(float(w["used_percent"])),
+                                         "resets": dt.datetime.fromtimestamp(w["resets_at"]).astimezone().isoformat(timespec="minutes")})
+        row["blocked"] = quota_block(ctx, name, now)
+        accounts[kind] = row
+
+    providers = []
+    table = ctx.cfg.get("providers")
+    for pid, conf in (table if isinstance(table, dict) and table else DEFAULT_PROVIDERS).items():
+        if not isinstance(conf, dict) or not conf.get("key_env"):
+            continue
+        env = str(conf["key_env"])
+        key = (os.environ.get(env) or "").strip()
+        row = {"id": pid, "label": conf.get("label") or pid, "key_env": env, "configured": bool(key),
+               "tail": key[-4:] if len(key) >= 12 else "", "balance": None}
+        if key and conf.get("balance") == "deepseek":
+            digest = hashlib.sha256(key.encode()).hexdigest()[:12]   # 缓存键不放 key 本身
+            row["balance"] = _cached(("balance", pid, digest), BALANCE_TTL, fresh, lambda k=key: deepseek_balance(k))
+        providers.append(row)
+
+    since = now - dt.timedelta(days=7)
+    usage: dict[str, dict] = {}
+    for run in ctx.list_runs():
+        created = parse_iso(run.get("created"))
+        if not created or created < since or run.get("agent") == "selftest":
+            continue
+        u = usage.setdefault(run["agent"], {"agent": run["agent"], "runs": 0, "failed": 0, "seconds": 0})
+        u["runs"] += 1
+        u["failed"] += run.get("status") in ("failed", "lost") and not run.get("handed_to_agent")   # 额度交接不算失败
+        a, b = parse_iso(run.get("started") or run.get("created")), parse_iso(run.get("ended"))
+        if a and b:
+            u["seconds"] += max(0, int((b - a).total_seconds()))
+    return {"accounts": list(accounts.values()), "providers": providers,
+            "usage": sorted(usage.values(), key=lambda u: -u["seconds"]),
+            "platform": "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "linux",
+            "checked": now.isoformat(timespec="seconds")}
+
+
+def open_login_terminal(kind: str) -> dict:
+    """新开一个终端窗口运行官方登录命令。命令只来自上面的固定表，不接受请求里传来的内容。"""
+    spec = ACCOUNT_KINDS.get(kind)
+    if not spec:
+        return {"ok": False, "error": "不认识的账号类型"}
+    if not shutil.which(kind):
+        return {"ok": False, "error": f"没有找到命令 {kind}，先安装它"}
+    words = [kind, *spec["login"]]
+    line = " ".join(words)
+    try:
+        if os.name == "nt":
+            subprocess.Popen(["cmd.exe", "/k", *words], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{line}"',
+                              "-e", 'tell application "Terminal" to activate'])
+        else:
+            term = next((t for t in ("x-terminal-emulator", "gnome-terminal", "konsole", "xterm") if shutil.which(t)), None)
+            if not term:
+                return {"ok": False, "error": f"没找到可用的终端程序，请自己打开终端运行：{line}", "command": line}
+            subprocess.Popen([term, "--", *words] if term == "gnome-terminal" else [term, "-e", line])
+    except OSError as e:
+        return {"ok": False, "error": f"打开终端失败：{e}。请自己打开终端运行：{line}", "command": line}
+    with _account_lock:      # 登录完要立刻看到新状态
+        for key in [k for k in _account_cache if k[0] == "account" and k[1] == kind]:
+            _account_cache.pop(key, None)
+    return {"ok": True, "command": line}
 
 
 def cmd_doctor(ctx: Ctx, a):
@@ -1643,7 +1864,11 @@ def cmd_run(ctx: Ctx, a):
     out = Path(a.out) if a.out else None
     if not getattr(a, "no_skills", False):
         prompt += skills_note(ctx, prompt)
-    rec = create_run(ctx, a.agent, "run", title, prompt, out=(ctx.root / out) if out else None)
+    task = None
+    if getattr(a, "task", None):
+        tp = Path(a.task)
+        task = ctx.rel(tp) if tp.exists() else str(a.task).replace("\\", "/")
+    rec = create_run(ctx, a.agent, "run", title, prompt, out=(ctx.root / out) if out else None, task=task)
     sys.exit(launch(ctx, rec, a.bg))
 
 
@@ -1940,6 +2165,154 @@ def classify_run(rec: dict) -> str:
                 or "验收" in title or "accept" in title.lower():
             return "accept"
     return "call"
+
+
+_REWORK_SUFFIX = re.compile(r"[-_.](?:fix|rework|redo|返工|修复)[-_]?\d*$", re.I)
+_TOKEN_NOISE = {"gemini", "claude", "codex", "chatgpt", "deepseek", "accept", "recheck", "review",
+                "brief", "fix", "rework", "tasks", "reviews", "plans", "exec"}
+THREAD_GUESS_HOURS = 12
+
+
+def task_root(task: str | None) -> str | None:
+    """派活单路径 → 这条任务线的名字。返工单（xxx-fix1.md）归到原单（xxx）名下。"""
+    if not task:
+        return None
+    stem = Path(str(task).replace("\\", "/")).stem
+    while True:
+        cut = _REWORK_SUFFIX.sub("", stem)
+        if cut == stem or not cut:
+            return stem
+        stem = cut
+
+
+def _name_tokens(*texts) -> set[str]:
+    out = set()
+    for text in texts:
+        for tok in re.findall(r"[a-z][a-z0-9]{2,}|[\u4e00-\u9fff]{2,}", str(text or "").lower()):
+            if tok not in _TOKEN_NOISE:
+                out.add(tok)
+    return out
+
+
+def _step_outcome(run: dict, kind: str) -> str:
+    """一步的结果，看板按它画端点。"""
+    status = run.get("status")
+    if status in ("running", "queued"):
+        return "running"
+    if run.get("handed_to_agent"):
+        return "handed"                      # 额度用完，交给了下一位
+    if status != "done":
+        return status or "failed"            # failed / lost / stopped
+    if kind == "dispatch":
+        receipt = run.get("receipt_status")
+        if receipt == "done":
+            return "delivered"
+        if receipt in ("partial", "blocked"):
+            return receipt
+        return "noreceipt" if run.get("receipt") else "delivered"
+    verdict = run.get("verdict")
+    if verdict == "APPROVE":
+        return "pass"
+    if verdict == "REQUEST_CHANGES":
+        return "rework"
+    return "reviewed" if kind in ("accept", "review") else "delivered"
+
+
+def _thread_status(steps: list[dict]) -> str:
+    """一条任务线现在的状态，由最后一步决定。"""
+    if any(s["outcome"] == "running" for s in steps):
+        return "running"
+    last = steps[-1]["outcome"]
+    return {"pass": "pass", "rework": "rework", "reviewed": "reviewed",
+            "delivered": "unreviewed"}.get(last, "attention")
+
+
+def compute_threads(runs: list[dict]) -> dict:
+    """把运行记录按任务归组：一条线 = 一张派活单从派出、验收到返工的全过程。
+
+    归组依据，从可靠到不可靠：
+    1. 派活记录里的 task（派活单路径）。返工单 xxx-fix1.md 归到 xxx 名下。
+    2. run --task 显式写明是哪张单的验收。
+    3. 没写明的验收：归到它开始前最近交付的那条线（12 小时内，名字有重合的优先），并标记为推测。
+    方案、分支审查和其他调用没有对应的派活单，放进 loose。
+    """
+    ordered = sorted(runs, key=lambda r: r.get("created") or "")
+    threads: dict[str, dict] = {}
+
+    def add(root: str, run: dict, kind: str, inferred: bool = False):
+        th = threads.setdefault(root, {"id": root, "title": run.get("title") or root,
+                                       "task": run.get("task"), "steps": []})
+        th["steps"].append({
+            "id": run["id"], "agent": run.get("agent"), "kind": kind,
+            "outcome": _step_outcome(run, kind), "status": run.get("status"),
+            "created": run.get("created"), "started": run.get("started"), "ended": run.get("ended"),
+            "task": run.get("task"), "inferred": inferred,
+        })
+
+    for run in ordered:
+        if run.get("kind") == "dispatch":
+            add(task_root(run.get("task")) or run["id"], run, "dispatch")
+
+    loose: list[str] = []
+    for run in ordered:
+        if run.get("kind") == "dispatch":
+            continue
+        kind = classify_run(run)
+        root = task_root(run.get("task"))
+        if root:
+            add(root, run, kind)
+            continue
+        if kind == "accept":
+            guess = _guess_thread(run, threads)
+            if guess:
+                add(guess, run, kind, inferred=True)
+                continue
+        loose.append(run["id"])
+
+    result = []
+    for th in threads.values():
+        steps = sorted(th["steps"], key=lambda s: s.get("created") or "")
+        for i, step in enumerate(steps):
+            # 验收没给出明确结论，但后面又派了返工单：按"被退回"显示。
+            if step["outcome"] == "reviewed" and any(n["kind"] == "dispatch" for n in steps[i + 1:]):
+                step["outcome"] = "rework"
+        seconds = 0
+        for step in steps:
+            a, b = parse_iso(step.get("started") or step.get("created")), parse_iso(step.get("ended"))
+            if a and b:
+                seconds += max(0, int((b - a).total_seconds()))
+        tasks = {s["task"] for s in steps if s["kind"] == "dispatch" and s.get("task")}
+        result.append({
+            "id": th["id"], "title": th["title"], "task": th["task"], "steps": steps,
+            "status": _thread_status(steps), "rounds": max(1, len(tasks)), "seconds": seconds,
+            "updated": max((s.get("ended") or s.get("started") or s.get("created") or "") for s in steps),
+        })
+    result.sort(key=lambda t: t["updated"], reverse=True)
+    return {"threads": result, "loose": list(reversed(loose))}
+
+
+def _guess_thread(run: dict, threads: dict[str, dict]) -> str | None:
+    """没写明对应哪张单的验收：找它开始前最近交付的那条线。"""
+    t0 = parse_iso(run.get("created"))
+    if not t0:
+        return None
+    mine = _name_tokens(Path(str(run.get("out") or "")).stem, run.get("title"))
+    best = None
+    for root, th in threads.items():
+        ends = []
+        for s in th["steps"]:
+            if s["kind"] != "dispatch":
+                continue
+            t = parse_iso(s.get("ended") or s.get("created"))
+            if t and t <= t0 and (t0 - t).total_seconds() <= THREAD_GUESS_HOURS * 3600:
+                ends.append(t)
+        if not ends:
+            continue
+        overlap = bool(mine & _name_tokens(root, th.get("title")))
+        key = (overlap, max(ends))
+        if best is None or key > best[0]:
+            best = (key, root)
+    return best[1] if best else None
 
 
 def _wf_dt(value, now: dt.datetime):
@@ -2389,7 +2762,7 @@ def make_handler(state_or_ctx):
                 except (OSError, RuntimeError):
                     return self._send(404, b"not found", "text/plain")
                 return self._send(200, body, f"image/{ext}", cache="public, max-age=3600")
-            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count"):
+            if u.path not in ("/api/runs", "/api/log", "/api/file", "/api/doctor", "/api/history/count", "/api/accounts"):
                 return self._send(404, b"not found", "text/plain")
             q = parse_qs(u.query, keep_blank_values=True)
             ctx = self._ctx(q)
@@ -2397,10 +2770,14 @@ def make_handler(state_or_ctx):
                 return
             if u.path == "/api/history/count":
                 return self._json(history_counts(ctx))
-            if u.path in ("/api/runs", "/api/doctor"):
+            if u.path in ("/api/runs", "/api/doctor", "/api/accounts"):
                 cfg, error = _dashboard_config(ctx)
                 if error is not None:
                     return self._json({"error": "bad_config", "detail": error}, 422)
+                if u.path == "/api/accounts":
+                    ctx = Ctx(ctx.root)
+                    ctx._cfg = cfg
+                    return self._json(accounts_report(ctx, fresh=q.get("fresh", [""])[0] == "1"))
                 if u.path == "/api/doctor":
                     ctx = Ctx(ctx.root)
                     ctx._cfg = cfg
@@ -2426,6 +2803,7 @@ def make_handler(state_or_ctx):
                         info["detail"] = " · ".join(x for x in (info.get("detail"), run["project"]) if x)
                 return self._json({"project": ctx.root.name, "agents": agents,
                                    "runs": runs, "now": now.isoformat(timespec="seconds"), "workflow": wf,
+                                   "threads": compute_threads(runs),
                                    "characters": chars, "last_switch": state.last_switch,
                                    "project_id": cur_id, "project_path": str(ctx.root),
                                    "console": state.console_summary()})
@@ -2518,6 +2896,11 @@ def make_handler(state_or_ctx):
                 if not isinstance(rid, str) or not re.fullmatch(r"[\w-]+", rid) or not ctx.run_path(rid).exists():
                     return self._json({"error": "no such run"}, 404)
                 return self._json({"message": stop_run(ctx, rid)})
+            if u.path == "/api/accounts/login":
+                kind = data.get("kind")
+                if not isinstance(kind, str) or kind not in ACCOUNT_KINDS:
+                    return self._json({"ok": False, "error": "不认识的账号类型"}, 400)
+                return self._json(open_login_terminal(kind))
             if u.path == "/api/selftest":
                 if "project" in data and not isinstance(data["project"], str):
                     return self._json({"error": "not_found"}, 404)
@@ -2707,7 +3090,9 @@ def main():
     p.add_argument("--root", help="项目根目录（默认：从当前目录向上找 agents.toml）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("init", help="在当前目录初始化")
+    s = sub.add_parser("init", help="在当前目录初始化")
+    s.add_argument("--update-claude", action="store_true",
+                   help="CLAUDE.md 里已经有 orch 的工作流说明时，把它更新到当前版本（只换标记之间的部分）")
     sub.add_parser("doctor", help="检查配置和各个 CLI")
 
     s = sub.add_parser("run", help="通用调用某个 agent")
@@ -2716,6 +3101,7 @@ def main():
     s.add_argument("-f", "--file", help="从文件读取任务内容")
     s.add_argument("--out", help="把 agent 的标准输出另存到这个文件")
     s.add_argument("--title", help="看板上显示的标题")
+    s.add_argument("--task", help="这次调用对应哪张派活单（验收时写上，看板会把它归到那条任务线）")
     s.add_argument("--bg", action="store_true", help="后台运行")
     s.add_argument("--no-skills", action="store_true", help="不附加共享设计 skills 的说明")
 
