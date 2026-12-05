@@ -441,8 +441,8 @@ button[hidden]{display:none}
 .char-deepseek{--character-color:var(--char-deepseek);--breath:4.2s;--identity:"DS";--eye:.242;--eye-x:42%}
 
 .glass{background:var(--glass);box-shadow:var(--glass-cut)}
-/* 泳道共享一层模糊，泳道和任务卡本身只绘制底色。 */
-.topbar,.flow-wrap,.lanes,.events-panel,.char-bay{backdrop-filter:var(--glass-blur)}
+/* 看板外层 .lanes 不模糊：每条泳道自己有 --work-blur，外层再模糊一遍等于同一块区域合成两次。 */
+.topbar,.flow-wrap,.events-panel,.char-bay{backdrop-filter:var(--glass-blur)}
 .popover,.dialog-card,.palette-card,#history-dialog,#settings-dialog,#commander-restart-dialog{
   background:var(--glass-float);border-color:var(--glass-float-line);
   box-shadow:var(--shadow-2);backdrop-filter:var(--glass-float-blur);
@@ -5205,7 +5205,18 @@ const starfield = (() => {
   let stars = [], links = [], freeLinks = [], effects = [], mode = "dynamic", throttled = 0, slow = 0;
   let width = 0, height = 0, pixelRatio = 1, frame = 0, lastTick = 0, drawnAt = 0, activeAt = 0;
   let nextSymbolAt = 0, palette = {}, paletteDirty = true, geometryDirty = true, suspended = false;
-  const visible = () => !document.hidden && !suspended && !commanderWindow && innerWidth > 0 && innerHeight > 0;
+  let released = false, hostHidden = false;
+  const visible = () => !document.hidden && !suspended && !hostHidden && !commanderWindow && innerWidth > 0 && innerHeight > 0;
+  // 画布按屏幕的真实缩放比例建，不再向上取整到 2 倍（125% 缩放时原来要多占一倍半的显存）。
+  // 取到 1/8 的整数倍：图集的格子是 56×24，这样格子边界落在整像素上。
+  const backingRatio = () => Math.ceil(clamp(devicePixelRatio,1,2) * 8) / 8;
+  // 看不见的时候把画布和图集占的显存还回去。星星的位置留着，回来时原样重画。
+  function release() {
+    if (released) return;
+    canvas.width = canvas.height = 0;
+    atlas.width = atlas.height = 0;
+    released = true;
+  }
   const dynamic = () => mode === "dynamic" && !motionPreference.matches && throttled < 2;
   const allowed = () => visible() && dynamic() && !!ctx && !!ink;
   const random = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -5314,6 +5325,7 @@ const starfield = (() => {
     ctx.stroke();
   }
   function paint(now, dt) {
+    if (released) return;
     if (geometryDirty) placeClusters();
     ctx.clearRect(0,0,width,height);
     ctx.lineWidth = .6;
@@ -5419,24 +5431,30 @@ const starfield = (() => {
     paletteDirty ||= recolor;
     stop();
     canvas.hidden = mode === "off" || !ctx || !ink;
-    if (canvas.hidden || !visible()) return;
-    const ratio = Math.ceil(clamp(devicePixelRatio,1,2));
-    if (width !== innerWidth || height !== innerHeight || pixelRatio !== ratio) {
+    if (canvas.hidden || !visible()) { if (ctx && ink) release(); return; }
+    const ratio = backingRatio();
+    const resized = width !== innerWidth || height !== innerHeight || pixelRatio !== ratio;
+    if (resized || released) {
       width = innerWidth;
       height = innerHeight;
       pixelRatio = ratio;
-      canvas.width = width * pixelRatio;
-      canvas.height = height * pixelRatio;
-      ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
-      geometryDirty = true;
-      seedStars();
+      canvas.width = Math.round(width * pixelRatio);
+      canvas.height = Math.round(height * pixelRatio);
+      ctx.setTransform(canvas.width / width,0,0,canvas.height / height,0,0);
+      if (resized || !stars.length) {
+        geometryDirty = true;
+        seedStars();
+      }
       paletteDirty = true;
+      released = false;
     }
     if (paletteDirty) { rebuildAtlas(); paletteDirty = false; }
     paint(performance.now(),0);
     if (allowed()) frame = requestAnimationFrame(animate);
   }
   function activity(event) {
+    // 能收到真实的输入事件，说明窗口其实看得见：外壳漏报「回来了」时在这里自己恢复。
+    if (hostHidden && event) { hostHidden = false; visibility(); }
     activeAt = performance.now();
     if (event?.type === "pointermove") { pointer.x = event.clientX; pointer.y = event.clientY; }
   }
@@ -5454,7 +5472,7 @@ const starfield = (() => {
     activity();
   }
   function visibility() {
-    if (!visible()) { effects = []; slow = 0; stop(); }
+    if (!visible()) { effects = []; slow = 0; stop(); if (ctx && ink) release(); }
     else sync();
   }
   function bind() {
@@ -5463,6 +5481,7 @@ const starfield = (() => {
       if (!event.relatedTarget) { pointer.x = -1000; pointer.y = -1000; }
     });
     document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("focus", activity);
     document.addEventListener("freeze", () => { suspended = true; visibility(); });
     document.addEventListener("resume", () => { suspended = false; visibility(); });
     window.addEventListener("pagehide", () => { suspended = true; visibility(); });
@@ -5490,6 +5509,13 @@ const starfield = (() => {
       sync();
     },
     motionChanged() { effects = []; sync(); },
+    // 桌面外壳在窗口最小化、进托盘、再回来时调用（window.orchDesk.windowHidden）。
+    hostHidden(flag) {
+      flag = !!flag;
+      if (hostHidden === flag) return;
+      hostHidden = flag;
+      visibility();
+    },
     updateClusters() {
       let changed = false;
       for (const cluster of clusters) {
@@ -6224,7 +6250,7 @@ async function start() {
   setInterval(() => { if (!runtime) boot(); else poll(); }, 1500);
   setInterval(refreshRuntime, 4000);
 }
-window.orchDesk = {askClose: showCloseDialog, askQuit: askQuit};
+window.orchDesk = {askClose: showCloseDialog, askQuit: askQuit, windowHidden: flag => starfield.hostHidden(flag)};
 window.orchOpenRun = id => openRun(id);
 
 /* ── 启动 ───────────────────────────────────── */
