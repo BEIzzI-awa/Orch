@@ -62,7 +62,8 @@ class FollowTest(unittest.TestCase):
         ls = j["last_switch"]
         self.assertEqual(ls["to"]["name"], "projB")
         self.assertEqual(ls["from"]["name"], "projA")
-        self.assertEqual(ls["from"]["path"], str(self.a))
+        # 比较解析后的路径：Windows 的临时目录可能是 8.3 短名（RUNNER~1），而 orch 记录的是完整路径
+        self.assertEqual(Path(ls["from"]["path"]).resolve(), Path(self.a).resolve())
 
     def test_same_project_no_switch(self):
         res = self.state.follow_activity(self.a)

@@ -58,6 +58,34 @@ class DefaultConfigTest(unittest.TestCase):
             self.assertNotIn(bad, orch.CLAUDE_SECTION, bad)
         self.assertIn("类型：", orch.TASK_TEMPLATE)
 
+    def test_claude_section_memory_is_commander_only_and_optional(self):
+        sec = orch.CLAUDE_SECTION
+        self.assertIn("### 记忆（Nowledge Mem，只有总指挥读写）", sec)
+        # 没装就跳过；成员不碰记忆；私人信息不外带
+        for s in ("直接跳过", "其他成员不读写记忆", "私人信息不进派活单", "memory_search", "memory_add"):
+            self.assertIn(s, sec, s)
+        self.assertLess(sec.index("### 记忆"), sec.index("### 规则"))
+        root = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertIn("### 记忆（Nowledge Mem，只有总指挥读写）", root)
+
+    def test_init_update_claude_refreshes_only_the_orch_section(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stale = "# 我的项目\n\n自己写的说明\n\n<!-- orch:start -->\n旧版流程\n<!-- orch:end -->\n\n## 结尾的笔记\n"
+            (root / "CLAUDE.md").write_text(stale, encoding="utf-8")
+            orch.init_project(root)                       # 默认不动已有的那一段
+            self.assertEqual((root / "CLAUDE.md").read_text(encoding="utf-8"), stale)
+            made = orch.init_project(root, update_claude=True)
+            text = (root / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertTrue(any(m.startswith("CLAUDE.md") for m in made))
+            self.assertNotIn("旧版流程", text)
+            self.assertIn("### 记忆（Nowledge Mem", text)
+            self.assertTrue(text.startswith("# 我的项目\n\n自己写的说明\n\n<!-- orch:start -->"))
+            self.assertTrue(text.endswith("<!-- orch:end -->\n\n## 结尾的笔记\n"))
+            self.assertEqual(text.count("<!-- orch:start -->"), 1)
+            self.assertEqual(orch.init_project(root, update_claude=True), [])   # 已是最新就不再改
+
     def test_builtin_placeholders_expand(self):
         d = Path(tempfile.mkdtemp())
         (d / "agents.toml").write_text(orch.DEFAULT_AGENTS_TOML, encoding="utf-8")

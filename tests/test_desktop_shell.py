@@ -70,23 +70,76 @@ class DesktopPureTest(unittest.TestCase):
         self.assertEqual(self.d.tray_state({"stage": "approved", "active_count": 0}), "decision")
         self.assertEqual(self.d.tray_state({"stage": "error", "active_count": 0}), "error")
 
-    def test_notify_events_only_three_kinds_once(self):
-        runs = [
-            {"id": "p1", "kind": "plan", "status": "done", "title": "方案"},
-            {"id": "d1", "kind": "dispatch", "status": "done", "title": "接口"},  # 不通知
-            {"id": "r1", "kind": "review", "status": "done", "verdict": "APPROVE", "title": "审查",
-             "branch": "feat", "round": 1},
-            {"id": "f1", "kind": "dispatch", "status": "failed", "agent": "codex", "title": "坏了"},
-            {"id": "q1", "kind": "dispatch", "status": "running", "title": "还在跑"},
-        ]
+    RUNS = [
+        {"id": "p1", "kind": "plan", "status": "done", "title": "方案"},
+        {"id": "d1", "kind": "dispatch", "status": "done", "agent": "codex", "title": "接口",
+         "receipt": "receipts/api.json", "receipt_status": "done",
+         "started": "2026-12-05T10:00:00+09:00", "ended": "2026-12-05T10:06:24+09:00"},
+        {"id": "r1", "kind": "review", "status": "done", "verdict": "APPROVE", "title": "审查",
+         "branch": "feat", "round": 1},
+        {"id": "f1", "kind": "dispatch", "status": "failed", "agent": "codex", "title": "坏了"},
+        {"id": "q1", "kind": "dispatch", "status": "running", "title": "还在跑"},
+    ]
+
+    def test_notify_events_once_per_run(self):
         seen: set = set()
-        ev = self.d.notify_events(runs, seen, project="demo")
+        ev = self.d.notify_events(self.RUNS, seen, project="demo")
         titles = [t for t, _ in ev]
-        self.assertEqual(len(ev), 3, titles)
+        self.assertEqual(len(ev), 4, titles)
         self.assertTrue(any("两份方案已就位" in t for t in titles))
         self.assertTrue(any("审查通过" in t for t in titles))
-        self.assertTrue(any("codex" in t for t in titles))
-        self.assertEqual(self.d.notify_events(runs, seen, project="demo"), [])  # 同一个 run 只通知一次
+        self.assertTrue(any("执行受挫" in t for t in titles))
+        self.assertIn(("codex 交付了", "demo · 「接口」已完成，用时 6 分 24 秒，等你验收。"), ev)
+        self.assertEqual(self.d.notify_events(self.RUNS, seen, project="demo"), [])  # 同一个 run 只通知一次
+        self.assertNotIn("q1", seen)                                                  # 还在跑的以后还能通知
+
+    def test_notify_done_can_be_switched_off(self):
+        seen: set = set()
+        ev = self.d.notify_events(self.RUNS, seen, project="demo", done=False)
+        titles = [t for t, _ in ev]
+        self.assertEqual(len(ev), 3, titles)                       # 关掉后回到原来的三类
+        self.assertFalse(any("交付" in t for t in titles))
+        self.assertNotIn("d1", seen)
+
+    def test_notify_done_reflects_the_receipt(self):
+        def one(**kw):
+            rec = {"id": "x", "kind": "dispatch", "status": "done", "agent": "deepseek", "title": "注释",
+                   "receipt": "receipts/x.json"}
+            rec.update(kw)
+            ev = self.d.notify_events([rec], set(), project="")
+            self.assertEqual(len(ev), 1)
+            return ev[0]
+        self.assertEqual(one(receipt_status="partial")[0], "deepseek 只完成了一部分")
+        self.assertEqual(one(receipt_status="blocked")[0], "deepseek 卡住了")
+        # 该写回执却没写：不能说成交付
+        self.assertEqual(one(warning="agent 正常结束，但没有写回执"),
+                         ("deepseek 结束了，但回执有问题", "「注释」：agent 正常结束，但没有写回执。可能没做完，请回指挥台看日志。"))
+        self.assertEqual(one(warning="回执不是合法的 JSON")[0], "deepseek 结束了，但回执有问题")
+        self.assertEqual(one(receipt=None)[0], "deepseek 交付了")            # 本来就不要回执的
+        self.assertEqual(one(receipt_status="ok")[0], "deepseek 交付了")     # 回执写了别的状态词：当作交付
+        self.assertEqual(one(receipt_status="done"), ("deepseek 交付了", "「注释」已完成，等你验收。"))  # 没有时间也不出错
+
+    def test_notify_acceptance_but_not_plain_calls(self):
+        runs = [
+            {"id": "a1", "kind": "run", "status": "done", "agent": "gemini", "title": "验收：交互和文案",
+             "out": "reviews/2026-12-05-x-gemini.md",
+             "started": "2026-12-05T10:00:00+09:00", "ended": "2026-12-05T10:00:48+09:00"},
+            {"id": "c1", "kind": "run", "status": "done", "agent": "claude", "title": "连通测试 claude"},
+            {"id": "s1", "kind": "run", "status": "done", "agent": "selftest", "title": "试音"},
+            {"id": "a2", "kind": "run", "status": "running", "agent": "gemini", "title": "验收：还没完"},
+        ]
+        ev = self.d.notify_events(runs, set(), project="demo")
+        self.assertEqual(ev, [("gemini 验收完了", "demo · 「验收：交互和文案」已做完，用时 48 秒，结论在报告里。")])
+        self.assertEqual(self.d.notify_events(runs, set(), project="demo", done=False), [])
+
+    def test_took_formats(self):
+        def took(a, b):
+            return self.d._took({"started": a, "ended": b})
+        self.assertEqual(took("2026-12-05T10:00:00+09:00", "2026-12-05T10:00:05+09:00"), "，用时 5 秒")
+        self.assertEqual(took("2026-12-05T10:00:00+09:00", "2026-12-05T11:02:30+09:00"), "，用时 1 小时 2 分")
+        self.assertEqual(took(None, None), "")
+        self.assertEqual(took("2026-12-05T10:00:00+09:00", "坏的"), "")
+        self.assertEqual(took("2026-12-05T10:00:05+09:00", "2026-12-05T10:00:00+09:00"), "")
 
     def test_handed_off_failure_is_quiet(self):
         runs = [{"id": "h1", "kind": "dispatch", "status": "failed", "agent": "codex",
