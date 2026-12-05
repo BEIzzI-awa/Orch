@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -391,6 +392,26 @@ class TestInstallHttp(Base):
                 with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(f"{self.base}/assets/fonts/{path}", timeout=5)
                 self.assertEqual(error.exception.code, 404)
+
+
+class TestVersionCache(unittest.TestCase):
+    def setUp(self):
+        orch._version_cache.clear()
+
+    def test_same_path_probed_once(self):
+        path = "C:/fake/tool.exe"
+        with mock.patch.object(orch, "_probe", return_value=(0, "v1.2.3\nsecond line\n")) as probe:
+            self.assertEqual(orch.tool_version(path), "v1.2.3")
+            self.assertEqual(orch.tool_version(path), "v1.2.3")
+        self.assertEqual(probe.call_count, 1)
+
+    def test_expired_cache_probes_again(self):
+        path = "C:/fake/tool.exe"
+        with mock.patch.object(orch, "_probe", return_value=(0, "v2.0.0\n")) as probe:
+            self.assertEqual(orch.tool_version(path), "v2.0.0")
+            orch._version_cache[path] = (time.monotonic() - 601, "v2.0.0")
+            self.assertEqual(orch.tool_version(path), "v2.0.0")
+        self.assertEqual(probe.call_count, 2)
 
 
 if __name__ == "__main__":

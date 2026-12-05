@@ -1875,16 +1875,35 @@ def _install_snapshot() -> dict[str, dict]:
         return statuses
 
 
+VERSION_TTL = 600     # 版本号缓存多少秒（跑一次 --version 要起一个子进程）
+_version_cache: dict[str, tuple[float, str | None]] = {}
+_version_lock = threading.Lock()
+
+
+def tool_version(path: str) -> str | None:
+    """取工具版本号，按完整路径缓存 VERSION_TTL 秒。"""
+    now = time.monotonic()
+    with _version_lock:
+        hit = _version_cache.get(path)
+        if hit and now - hit[0] < VERSION_TTL:
+            return hit[1]
+    code, out = _probe([path, "--version"], timeout=5.0)
+    lines = out.strip().splitlines() if code == 0 else []
+    version = lines[0] if lines else None
+    with _version_lock:
+        _version_cache[path] = (now, version)
+    return version
+
+
 def tools_report(ctx: Ctx | None) -> list[dict]:
     refresh_path()
     agents = ctx.agents() if ctx is not None else {}
     tools = []
     for kind, spec in INSTALLERS.items():
         path = shutil.which(spec["exe"])
-        code, out = _probe([path, "--version"], timeout=5.0) if path else (None, "")
-        version = out.strip().splitlines() if code == 0 else []
+        version = tool_version(path) if path else None
         tools.append({"id": kind, "label": spec["label"], "group": spec["group"],
-                      "ok": bool(path), "version": version[0] if version else None, "can_install": True,
+                      "ok": bool(path), "version": version, "can_install": True,
                       "mode": spec["mode"], "depends_on": list(spec["deps"]),
                       "agents": [name for name, agent in agents.items()
                                  if _command_name(agent.get("cmd")) == spec["exe"]]})
@@ -1931,6 +1950,8 @@ def _install_worker() -> None:
             lines = _install_tail(kind)
         except OSError as exc:
             lines = [str(exc)]
+        with _version_lock:
+            _version_cache.clear()
         with _install_lock:
             row.update(state="done" if ok else "failed", stage="复检可用性", ended=now_iso(),
                        exit_code=code, log_tail=lines)
